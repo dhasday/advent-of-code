@@ -20,6 +20,7 @@ PUZZLE_DAYS_IN_YEAR = {
     2023: 25,
     2024: 25,
     2025: 12,
+    2026: 12,
 }
 
 parser = argparse.ArgumentParser(
