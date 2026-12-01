@@ -1,3 +1,6 @@
+import math
+from collections import Counter
+
 from aoc.common.day_solver import DaySolver
 
 
@@ -5,24 +8,15 @@ class Day01Solver(DaySolver):
     year = 2026
     day = 1
 
-    def setup(self):
-        pass
-
-    def solve_puzzle_one(self):
-        # line = self.load_only_input_line(example=True)
-        line = self.load_only_input_line()
-        # lines = self.load_all_input_lines(example=True)
+    def solve_puzzles(self):
         lines = self.load_all_input_lines()
 
-        return 'TODO'
+        counts = Counter(line for line in lines).most_common()
 
-    def solve_puzzle_two(self):
-        # line = self.load_only_input_line(example=True)
-        line = self.load_only_input_line()
-        # lines = self.load_all_input_lines(example=True)
-        lines = self.load_all_input_lines()
+        ans_one = self._product(counts[:3])
+        ans_two = self._product(counts[-3:])
 
-        return 'TODO'
+        return ans_one, ans_two
 
-
-Day01Solver().print_results()
+    def _product(self, values):
+        return math.prod(int(v[0]) for v in values)
