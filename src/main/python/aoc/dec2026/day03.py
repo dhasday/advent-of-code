@@ -20,16 +20,15 @@ class Day03Solver(DaySolver):
 
         ans_one = 0
         ans_two = 0
-        for t0, t1 in combinations(sorted(trees), 2):
-            dx = t1[0] - t0[0]
-            dy = t1[1] - t0[1]
+        for (x0, y0), (x1, y1) in combinations(sorted(trees), 2):
+            dx = x1 - x0
+            dy = y1 - y0
 
-            # Only look for squares to the right or down right
             if dx <= 0 or dy < 0:
                 continue
 
-            t2 = t1[0] - dy, t1[1] + dx
-            t3 = t0[0] - dy, t0[1] + dx
+            t2 = x1 - dy, y1 + dx
+            t3 = x0 - dy, y0 + dx
             if t2 in trees and t3 in trees:
                 if dy == 0:
                     ans_one += 1
