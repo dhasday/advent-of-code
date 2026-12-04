@@ -1,6 +1,4 @@
-from collections import defaultdict
-from collections import defaultdict
-from itertools import permutations, combinations
+from itertools import combinations
 
 from aoc.common.day_solver import DaySolver
 
