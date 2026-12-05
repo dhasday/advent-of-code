@@ -2,7 +2,7 @@ import re
 
 from aoc.common.day_solver import DaySolver
 
-INPUT_REGEX = re.compile('(\d+)x(\d+)x(\d+)')
+INPUT_REGEX = re.compile(r'(\d+)x(\d+)x(\d+)')
 
 
 class Day03Solver(DaySolver):

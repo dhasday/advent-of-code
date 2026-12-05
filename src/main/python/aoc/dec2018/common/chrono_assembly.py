@@ -1,6 +1,6 @@
 import re
 
-INSTRUCTION_REGEX = re.compile('([a-z]{4}) (\d+) (\d+) (\d+)')
+INSTRUCTION_REGEX = re.compile(r'([a-z]{4}) (\d+) (\d+) (\d+)')
 
 
 def _execute(func):

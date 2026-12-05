@@ -3,7 +3,7 @@ from collections import defaultdict
 
 from aoc.common.day_solver import DaySolver
 
-INPUT_REGEX = re.compile('(-?\d+)')
+INPUT_REGEX = re.compile(r'(-?\d+)')
 
 
 class Day23Solver(DaySolver):

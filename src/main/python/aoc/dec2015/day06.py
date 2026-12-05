@@ -2,7 +2,7 @@ import re
 
 from aoc.common.day_solver import DaySolver
 
-INPUT_REGEX = re.compile('(.*) (\d+),(\d+) .* (\d+),(\d+)')
+INPUT_REGEX = re.compile(r'(.*) (\d+),(\d+) .* (\d+),(\d+)')
 
 INSTRUCTION_TURN_ON = 'turn on'
 INSTRUCTION_TURN_OFF = 'turn off'

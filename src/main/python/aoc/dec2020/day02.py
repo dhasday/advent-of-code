@@ -3,7 +3,7 @@ import re
 from aoc.common.day_solver import DaySolver
 
 
-INPUT_PATTERN = re.compile('(\d+)-(\d+) ([a-z]): ([a-z]+)')
+INPUT_PATTERN = re.compile(r'(\d+)-(\d+) ([a-z]): ([a-z]+)')
 
 
 class Day02Solver(DaySolver):

@@ -3,7 +3,7 @@ import re
 from aoc.common.day_solver import DaySolver
 
 
-INPUT_REGEX = re.compile('position=<\s*(-?\d+),\s*(-?\d+)> velocity=<\s*(-?\d+),\s*(-?\d+)>')
+INPUT_REGEX = re.compile(r'position=<\s*(-?\d+),\s*(-?\d+)> velocity=<\s*(-?\d+),\s*(-?\d+)>')
 
 
 class Day10Solver(DaySolver):

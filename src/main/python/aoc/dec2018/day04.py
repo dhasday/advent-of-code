@@ -3,9 +3,9 @@ from operator import attrgetter
 
 from aoc.common.day_solver import DaySolver
 
-INPUT_REGEX = re.compile('\[\d{4}-\d{2}-\d{2} \d{2}:(\d{2})] (.*)')
+INPUT_REGEX = re.compile(r'\[\d{4}-\d{2}-\d{2} \d{2}:(\d{2})] (.*)')
 
-GUARD_REGEX = re.compile('Guard #(\d+) begins shift')
+GUARD_REGEX = re.compile(r'Guard #(\d+) begins shift')
 FALLS_ASLEEP = 'falls asleep'
 WAKES_UP = 'wakes up'
 
