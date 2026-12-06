@@ -73,6 +73,17 @@ HEX_DIRECTION_OFFSETS = {
     'ne': lambda p: (p[0] - 1, p[1], p[2] + 1),
 }
 
+TRANSFORMATIONS_2D = [
+    lambda p: (p[0], p[1]),  # Identity
+    lambda p: (-p[1], p[0]),  # Rotate 90
+    lambda p: (-p[0], -p[1]),  # Rotate 180
+    lambda p: (p[1], -p[0]),  # Rotate 270
+    lambda p: (-p[0], p[1]),  # Mirror horizontally
+    lambda p: (p[0], -p[1]),  # Mirror vertically
+    lambda p: (p[1], p[0]),  # Mirror positive diagonal
+    lambda p: (-p[1], -p[0]),  # Mirror negative diagonal
+]
+
 
 def manhattan_distance(p1, p2):
     distance = 0
