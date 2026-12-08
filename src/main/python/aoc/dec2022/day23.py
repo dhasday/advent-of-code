@@ -1,50 +1,4 @@
-from collections import defaultdict
-
 from aoc.common.day_solver import DaySolver
-
-
-def move_north(elves, elf):
-    nw = (elf[0] - 1, elf[1] - 1) in elves
-    n = (elf[0], elf[1] - 1) in elves
-    ne = (elf[0] + 1, elf[1] - 1) in elves
-
-    if not (nw or n or ne):
-        return elf[0], elf[1] - 1
-
-
-def move_south(elves, elf):
-    se = (elf[0] + 1, elf[1] + 1) in elves
-    s = (elf[0], elf[1] + 1) in elves
-    sw = (elf[0] - 1, elf[1] + 1) in elves
-
-    if not (sw or s or se):
-        return elf[0], elf[1] + 1
-
-
-def move_west(elves, elf):
-    nw = (elf[0] - 1, elf[1] - 1) in elves
-    w = (elf[0] - 1, elf[1]) in elves
-    sw = (elf[0] - 1, elf[1] + 1) in elves
-
-    if not (nw or w or sw):
-        return elf[0] - 1, elf[1]
-
-
-def move_east(elves, elf):
-    ne = (elf[0] + 1, elf[1] - 1) in elves
-    e = (elf[0] + 1, elf[1]) in elves
-    se = (elf[0] + 1, elf[1] + 1) in elves
-
-    if not (ne or e or se):
-        return elf[0] + 1, elf[1]
-
-
-ALL_TESTS = [
-    move_north,
-    move_south,
-    move_west,
-    move_east,
-]
 
 
 class Day23Solver(DaySolver):
@@ -53,75 +7,136 @@ class Day23Solver(DaySolver):
 
     def solve_puzzles(self):
         lines = self.load_all_input_lines()
+        init_h = len(lines)
 
-        elves = set()
-        for y, line in enumerate(lines):
-            for x, c in enumerate(line):
-                if c == '#':
-                    elves.add((x, y))
+        # Add generous padding so elves never reach row 0, row H-1, or bit 0
+        pad = 1000
+        height = init_h + 2 * pad
+        rows = [0] * height
+        elf_count = 0
 
-        dir_tests = ALL_TESTS[:]
+        for r, line in enumerate(lines):
+            mask = 0
+            for c, ch in enumerate(line):
+                if ch == '#':
+                    mask |= 1 << (c + pad)
+                    elf_count += 1
+            rows[r + pad] = mask
 
-        for _ in range(10):
-            elves, dir_tests = self.simulate_round(elves, dir_tests)
+        # Track active vertical band [min_r, max_r] to avoid scanning empty padding rows
+        min_r = pad
+        max_r = pad + init_h - 1
 
-        min_x, max_x, min_y, max_y = self._get_bounds(elves)
-        p1 = (max_y - min_y + 1) * (max_x - min_x + 1) - len(elves)
+        p1 = 0
+        round_num = 0
 
-        cur_round = 10
-        any_moved = True
-        while any_moved:
-            cur_round += 1
-            next_elves, dir_tests = self.simulate_round(elves, dir_tests)
+        while True:
+            round_num += 1
+            first_dir = (round_num - 1) & 3
 
-            if next_elves == elves:
-                break
-            elves = next_elves
+            # Propose moves for every active row simultaneously
+            prop_n = [0] * height
+            prop_s = [0] * height
+            prop_w = [0] * height
+            prop_e = [0] * height
 
-        return p1, cur_round
-
-    def simulate_round(self, current_elves, dir_tests):
-        moves = defaultdict(list)
-        for elf in current_elves:
-            target = self._get_target(current_elves, elf, dir_tests)
-            moves[target].append(elf)
-
-        new_elves = set()
-        for target, elves in moves.items():
-            if len(elves) == 1:
-                new_elves.add(target)
-            else:
-                new_elves.update(elves)
-
-        dir_tests = dir_tests[1:] + [dir_tests[0]]
-
-        return new_elves, dir_tests
-
-    def _get_target(self, current_elves, elf, dir_tests):
-        has_neighbor = False
-        for i in range(-1, 2):
-            for j in range(-1, 2):
-                if i == 0 and j == 0:
+            for r in range(min_r, max_r + 1):
+                curr = rows[r]
+                if not curr:
                     continue
-                if (elf[0] + i, elf[1] + j) in current_elves:
-                    has_neighbor = True
-                    break
-            if has_neighbor:
+
+                above = rows[r - 1]
+                below = rows[r + 1]
+
+                # 3-wide horizontal neighborhoods for above, current, and below rows
+                n_mask = above | (above << 1) | (above >> 1)
+                s_mask = below | (below << 1) | (below >> 1)
+                # Bit c-1 (West) aligns with bit c via << 1; bit c+1 (East) aligns via >> 1
+                w_mask = (curr << 1) | (above << 1) | (below << 1)
+                e_mask = (curr >> 1) | (above >> 1) | (below >> 1)
+
+                # Elves with at least one neighbor in any of the 8 surrounding cells
+                rem = curr & (n_mask | s_mask | (curr << 1) | (curr >> 1))
+                if not rem:
+                    continue
+
+                # Evaluate directions in rotating priority order: 0=N, 1=S, 2=W, 3=E
+                for step in range(4):
+                    d = (first_dir + step) & 3
+                    if d == 0:
+                        chosen = rem & ~n_mask
+                        prop_n[r] = chosen
+                    elif d == 1:
+                        chosen = rem & ~s_mask
+                        prop_s[r] = chosen
+                    elif d == 2:
+                        chosen = rem & ~w_mask
+                        prop_w[r] = chosen
+                    else:
+                        chosen = rem & ~e_mask
+                        prop_e[r] = chosen
+                    rem &= ~chosen
+
+            # Compute valid (non-clashing) vertical arrivals per row first
+            valid_n = [0] * height  # elves arriving on row r from r+1 moving North
+            valid_s = [0] * height  # elves arriving on row r from r-1 moving South
+            for r in range(min_r - 1, max_r + 2):
+                in_from_s = prop_n[r + 1]
+                in_from_n = prop_s[r - 1]
+                vert_clash = in_from_s & in_from_n
+                valid_n[r] = in_from_s ^ vert_clash
+                valid_s[r] = in_from_n ^ vert_clash
+
+            # Resolve horizontal collisions and apply all valid moves
+            any_moved = False
+            next_min_r = min_r
+            next_max_r = max_r
+
+            for r in range(min_r - 1, max_r + 2):
+                curr = rows[r]
+
+                # Valid horizontal arrivals on row r (from right moving W, and left moving E)
+                in_from_e = prop_w[r] >> 1
+                in_from_w = prop_e[r] << 1
+                horiz_clash = in_from_e & in_from_w
+                valid_w = in_from_e ^ horiz_clash
+                valid_e = in_from_w ^ horiz_clash
+
+                # Elves leaving row r are those whose proposals were NOT blocked
+                out_n = valid_n[r - 1]
+                out_s = valid_s[r + 1]
+                out_w = valid_w << 1
+                out_e = valid_e >> 1
+
+                movers_out = out_n | out_s | out_w | out_e
+                movers_in = valid_n[r] | valid_s[r] | valid_w | valid_e
+
+                if movers_out or movers_in:
+                    any_moved = True
+                    new_row = (curr & ~movers_out) | movers_in
+                    rows[r] = new_row
+                    if new_row:
+                        if r < next_min_r:
+                            next_min_r = r
+                        if r > next_max_r:
+                            next_max_r = r
+
+            min_r = next_min_r
+            max_r = next_max_r
+
+            if round_num == 10:
+                while rows[min_r] == 0:
+                    min_r += 1
+                while rows[max_r] == 0:
+                    max_r -= 1
+                col_union = 0
+                for r in range(min_r, max_r + 1):
+                    col_union |= rows[r]
+                min_c = (col_union & -col_union).bit_length() - 1
+                max_c = col_union.bit_length() - 1
+                p1 = (max_r - min_r + 1) * (max_c - min_c + 1) - elf_count
+
+            if not any_moved:
                 break
-        if not has_neighbor:
-            return elf
 
-        for test in dir_tests:
-            next_elf = test(current_elves, elf)
-            if next_elf is not None:
-                return next_elf
-        return elf
-
-    def _get_bounds(self, elves):
-        min_x, min_y = max_x, max_y = next(iter(elves))
-        for elf in elves:
-            min_x = min(min_x, elf[0])
-            max_x = max(max_x, elf[0])
-            min_y = min(min_y, elf[1])
-            max_y = max(max_y, elf[1])
-        return min_x, max_x, min_y, max_y
+        return p1, round_num

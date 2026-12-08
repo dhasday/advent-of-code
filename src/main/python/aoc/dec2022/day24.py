@@ -1,13 +1,4 @@
-from aoc.common import helpers
 from aoc.common.day_solver import DaySolver
-
-
-DIRECTION_OFFSETS = {
-    '<': (-1, 0),
-    '>': (1, 0),
-    '^': (0, -1),
-    'v': (0, 1),
-}
 
 
 class Day24Solver(DaySolver):
@@ -16,66 +7,91 @@ class Day24Solver(DaySolver):
 
     def solve_puzzles(self):
         lines = self.load_all_input_lines()
+        height = len(lines) - 2
+        width = len(lines[0]) - 2
+        full_mask = (1 << width) - 1
+        high_bit = 1 << (width - 1)
 
-        blizzards = set()
-        for y, line in enumerate(lines[1:-1], start=1):
-            for x, c in enumerate(line):
-                if c in DIRECTION_OFFSETS:
-                    blizzards.add(((x, y), DIRECTION_OFFSETS[c]))
+        start_col = lines[0].index('.') - 1
+        end_col = lines[-1].index('.') - 1
+        start_bit = 1 << start_col
+        end_bit = 1 << end_col
 
-        max_x = len(lines[0]) - 2
-        max_y = len(lines) - 2
-        start_pos = lines[0].index('.'), 0
-        end_pos = lines[-1].index('.'), max_y + 1
+        # Row bitmasks for each blizzard direction (bit c corresponds to inner column c)
+        left = [0] * height
+        right = [0] * height
+        up = [0] * height
+        down = [0] * height
 
-        current_positions = set()
-        current_positions.add(start_pos)
+        for r, line in enumerate(lines[1:-1]):
+            l_mask = r_mask = u_mask = d_mask = 0
+            for c, ch in enumerate(line[1:-1]):
+                bit = 1 << c
+                if ch == '<':
+                    l_mask |= bit
+                elif ch == '>':
+                    r_mask |= bit
+                elif ch == '^':
+                    u_mask |= bit
+                elif ch == 'v':
+                    d_mask |= bit
+            left[r] = l_mask
+            right[r] = r_mask
+            up[r] = u_mask
+            down[r] = d_mask
 
-        blizzards, min_time_1 = self._find_path(blizzards, start_pos, end_pos, max_x, max_y)
-        blizzards, min_time_2 = self._find_path(blizzards, end_pos, start_pos, max_x, max_y)
-        blizzards, min_time_3 = self._find_path(blizzards, start_pos, end_pos, max_x, max_y)
+        def run_trip(from_top):
+            nonlocal left, right, up, down
+            reach = [0] * height
+            minute = 0
 
-        p1 = min_time_1
-        # Need to add 2 to count the first min of trips 2 and 3
-        p2 = min_time_1 + min_time_2 + min_time_3 + 2
-        return p1, p2
+            while True:
+                minute += 1
+                # Advance all blizzards by 1 minute in O(height) bitwise operations
+                left = [((m >> 1) | (high_bit if (m & 1) else 0)) for m in left]
+                right = [(((m << 1) & full_mask) | (1 if (m & high_bit) else 0)) for m in right]
+                up = up[1:] + up[:1]
+                down = down[-1:] + down[:-1]
 
-    def _find_path(self, blizzards, start_pos, end_pos, max_x, max_y):
-        current_positions = set()
-        current_positions.add(start_pos)
+                # Spread reachable positions in all 4 directions + stay in place
+                next_reach = [0] * height
+                for r in range(height):
+                    curr = reach[r]
+                    spread = curr | ((curr << 1) & full_mask) | (curr >> 1)
+                    if r > 0:
+                        spread |= reach[r - 1]
+                    if r + 1 < height:
+                        spread |= reach[r + 1]
 
-        for minute in range(500):
-            blizzard_locations = set(b[0] for b in blizzards)
-            next_positions = set()
-            for pos in current_positions:
-                for offset in helpers.STANDARD_DIRECTIONS:
-                    next_pos = helpers.apply_deltas(pos, offset)
-                    if next_pos[0] < 1 or next_pos[0] > max_x or next_pos[1] < 1 or next_pos[1] > max_y:
-                        if next_pos not in [start_pos, end_pos]:
-                            continue
-                    if next_pos not in blizzard_locations:
-                        next_positions.add(next_pos)
-                if pos not in blizzard_locations:
-                    next_positions.add(pos)
-            current_positions = next_positions
-            blizzards = self._advance_blizzards(blizzards, max_x, max_y)
-            if end_pos in next_positions:
-                return blizzards, minute
+                    blocked = left[r] | right[r] | up[r] | down[r]
+                    next_reach[r] = spread & ~blocked
 
-        raise Exception('Trip is taking longer than expected, add some more time and maybe it\'ll work')
+                # Inject entry from start/end wall (waiting outside the valley is always safe)
+                if from_top:
+                    if not (left[0] | right[0] | up[0] | down[0]) & start_bit:
+                        next_reach[0] |= start_bit
+                    if next_reach[height - 1] & end_bit:
+                        # Advance blizzards for the final step onto the exit tile
+                        left = [((m >> 1) | (high_bit if (m & 1) else 0)) for m in left]
+                        right = [(((m << 1) & full_mask) | (1 if (m & high_bit) else 0)) for m in right]
+                        up = up[1:] + up[:1]
+                        down = down[-1:] + down[:-1]
+                        return minute + 1
+                else:
+                    if not (left[height - 1] | right[height - 1] | up[height - 1] | down[height - 1]) & end_bit:
+                        next_reach[height - 1] |= end_bit
+                    if next_reach[0] & start_bit:
+                        # Advance blizzards for the final step onto the exit tile
+                        left = [((m >> 1) | (high_bit if (m & 1) else 0)) for m in left]
+                        right = [(((m << 1) & full_mask) | (1 if (m & high_bit) else 0)) for m in right]
+                        up = up[1:] + up[:1]
+                        down = down[-1:] + down[:-1]
+                        return minute + 1
 
-    def _advance_blizzards(self, current_blizzards, max_x, max_y):
-        next_blizzards = set()
-        for loc, offset in current_blizzards:
-            next_loc = helpers.apply_deltas(loc, offset)
-            if next_loc[0] == 0:
-                next_loc = max_x, next_loc[1]
-            if next_loc[0] > max_x:
-                next_loc = 1, next_loc[1]
-            if next_loc[1] == 0:
-                next_loc = next_loc[0], max_y
-            if next_loc[1] > max_y:
-                next_loc = next_loc[0], 1
-            next_blizzards.add((next_loc, offset))
+                reach = next_reach
 
-        return next_blizzards
+        t1 = run_trip(from_top=True)
+        t2 = run_trip(from_top=False)
+        t3 = run_trip(from_top=True)
+
+        return t1, t1 + t2 + t3

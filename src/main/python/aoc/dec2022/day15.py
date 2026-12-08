@@ -8,54 +8,66 @@ class Day15Solver(DaySolver):
 
     def solve_puzzles(self):
         lines = self.load_all_input_lines()
-        p1_target = 2000000
-        p2_min_bound = 0
-        p2_max_bound = 4000000
+        p1_target = 2_000_000
+        bound = 4_000_000
 
         sensors = []
+        p1_ranges = []
+
+        # Track outer diagonal boundary lines (radius + 1):
+        # u = x + y lines (positive vs negative side of diamond)
+        # v = x - y lines (positive vs negative side of diamond)
+        u_pos, u_neg = set(), set()
+        v_pos, v_neg = set(), set()
+
         for line in lines:
-            values = [int(v) for v in ALL_NUMBERS_REGEX.findall(line)]
-            sensor = (values[0], values[1])
-            beacon = (values[2], values[3])
+            sx, sy, bx, by = map(int, ALL_NUMBERS_REGEX.findall(line))
+            dist = abs(sx - bx) + abs(sy - by)
+            sensors.append((sx, sy, dist))
 
-            dist = abs(sensor[0] - beacon[0]) + abs(sensor[1] - beacon[1])
-            min_y = sensor[1] - dist
-            max_y = sensor[1] + dist
+            # Part 1 interval at y = 2,000,000
+            dy = abs(sy - p1_target)
+            if dy <= dist:
+                dx = dist - dy
+                p1_ranges.append((sx - dx, sx + dx))
 
-            sensors.append((sensor, dist, min_y, max_y))
+            # Part 2 outer perimeter lines (dist + 1)
+            r1 = dist + 1
+            u_pos.add(sx + sy + r1)
+            u_neg.add(sx + sy - r1)
+            v_pos.add(sx - sy + r1)
+            v_neg.add(sx - sy - r1)
 
-        ranges = self._unavailable_ranges(sensors, p1_target)
-        p1 = sum(r[1] - r[0] for r in ranges)
+        # Merge Part 1 intervals
+        p1_ranges.sort()
+        merged = []
+        lo, hi = p1_ranges[0]
+        for cur_lo, cur_hi in p1_ranges[1:]:
+            if cur_lo - 1 <= hi:
+                if cur_hi > hi:
+                    hi = cur_hi
+            else:
+                merged.append((lo, hi))
+                lo, hi = cur_lo, cur_hi
+        merged.append((lo, hi))
+        p1 = sum(h - l for l, h in merged)
 
-        x = y = None
-        for y in range(p2_min_bound, p2_max_bound + 1):
-            ranges = self._unavailable_ranges(sensors, y)
+        # Part 2: Intersect opposing outer boundary lines u = x + y and v = x - y
+        candidate_u = u_pos & u_neg
+        candidate_v = v_pos & v_neg
 
-            if len(ranges) > 1:
-                x = ranges[0][1] + 1
+        p2 = None
+        for u in candidate_u:
+            for v in candidate_v:
+                if (u + v) & 1:
+                    continue
+                x = (u + v) >> 1
+                y = (u - v) >> 1
+                if 0 <= x <= bound and 0 <= y <= bound:
+                    if all(abs(x - sx) + abs(y - sy) > dist for sx, sy, dist in sensors):
+                        p2 = x * 4_000_000 + y
+                        break
+            if p2 is not None:
                 break
-        p2 = 'Error' if x is None else (x * 4000000 + y)
 
         return p1, p2
-
-    def _unavailable_ranges(self, sensors, y):
-        ranges = []
-        for sensor, dist, min_y, max_y in sensors:
-            if y < min_y or y > max_y:
-                continue
-            x_dist = dist - abs(sensor[1] - y)
-            ranges.append((sensor[0] - x_dist, sensor[0] + x_dist))
-
-        ranges.sort()
-
-        result = []
-        range_low, range_high = ranges[0]
-        for cur_low, cur_high in ranges[1:]:
-            if cur_low - 1 <= range_high:
-                range_high = max(range_high, cur_high)
-            else:
-                result.append((range_low, range_high))
-                range_low, range_high = cur_low, cur_high
-        result.append((range_low, range_high))
-
-        return result
