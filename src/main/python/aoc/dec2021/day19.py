@@ -1,123 +1,119 @@
-from collections import defaultdict
+from collections import Counter, deque
+from itertools import combinations
 
 from aoc.common.day_solver import DaySolver
 
-POINT_ROTATIONS = [
-    lambda p: (p[0], p[1], p[2]),
-    lambda p: (-p[0], -p[1], p[2]),
-    lambda p: (-p[0], p[1], -p[2]),
-    lambda p: (p[0], -p[1], -p[2]),
-    lambda p: (p[1], p[2], p[0]),
-    lambda p: (-p[1], -p[2], p[0]),
-    lambda p: (-p[1], p[2], -p[0]),
-    lambda p: (p[1], -p[2], -p[0]),
-    lambda p: (p[2], p[0], p[1]),
-    lambda p: (-p[2], -p[0], p[1]),
-    lambda p: (-p[2], p[0], -p[1]),
-    lambda p: (p[2], -p[0], -p[1]),
-    lambda p: (-p[0], p[2], p[1]),
-    lambda p: (p[0], -p[2], p[1]),
-    lambda p: (p[0], p[2], -p[1]),
-    lambda p: (-p[0], -p[2], -p[1]),
-    lambda p: (-p[1], p[0], p[2]),
-    lambda p: (p[1], -p[0], p[2]),
-    lambda p: (p[1], p[0], -p[2]),
-    lambda p: (-p[1], -p[0], -p[2]),
-    lambda p: (-p[2], p[1], p[0]),
-    lambda p: (p[2], -p[1], p[0]),
-    lambda p: (p[2], p[1], -p[0]),
-    lambda p: (-p[2], -p[1], -p[0]),
-]
+# 24 right-handed 3D rotation descriptors: (ix, iy, iz, sx, sy, sz)
+ROTATIONS = (
+    (0, 1, 2, 1, 1, 1),
+    (0, 1, 2, -1, -1, 1),
+    (0, 1, 2, -1, 1, -1),
+    (0, 1, 2, 1, -1, -1),
+    (1, 2, 0, 1, 1, 1),
+    (1, 2, 0, -1, -1, 1),
+    (1, 2, 0, -1, 1, -1),
+    (1, 2, 0, 1, -1, -1),
+    (2, 0, 1, 1, 1, 1),
+    (2, 0, 1, -1, -1, 1),
+    (2, 0, 1, -1, 1, -1),
+    (2, 0, 1, 1, -1, -1),
+    (0, 2, 1, -1, 1, 1),
+    (0, 2, 1, 1, -1, 1),
+    (0, 2, 1, 1, 1, -1),
+    (0, 2, 1, -1, -1, -1),
+    (1, 0, 2, -1, 1, 1),
+    (1, 0, 2, 1, -1, 1),
+    (1, 0, 2, 1, 1, -1),
+    (1, 0, 2, -1, -1, -1),
+    (2, 1, 0, -1, 1, 1),
+    (2, 1, 0, 1, -1, 1),
+    (2, 1, 0, 1, 1, -1),
+    (2, 1, 0, -1, -1, -1),
+)
 
 
 class Day19Solver(DaySolver):
     year = 2021
     day = 19
 
-    rotation_memo = {}
-
     def solve_puzzles(self):
-        scanners = self._load_all_scanners()
+        lines = self.load_all_input_lines()
 
-        all_beacons, oriented_scanners = self._locate_scanners(scanners)
+        scanners = []
+        cur = None
+        for line in lines:
+            if line.startswith('---'):
+                cur = []
+                scanners.append(cur)
+            elif line:
+                x, y, z = line.split(',')
+                cur.append((int(x), int(y), int(z)))
+
+        n = len(scanners)
+
+        # Precompute rotation-invariant squared pairwise distance sets for each scanner
+        dist_sets = []
+        for pts in scanners:
+            ds = {
+                (x1 - x2) ** 2 + (y1 - y2) ** 2 + (z1 - z2) ** 2
+                for (x1, y1, z1), (x2, y2, z2) in combinations(pts, 2)
+            }
+            dist_sets.append(ds)
+
+        # BFS over scanners using pairwise distance intersection (>= 66 shared pairs = 12 beacons)
+        oriented_pts = [None] * n
+        oriented_pts[0] = scanners[0]
+        scanner_pos = [(0, 0, 0)] * n
+        unaligned = set(range(1, n))
+        queue = deque([0])
+
+        while queue and unaligned:
+            ref_idx = queue.popleft()
+            ref_pts = oriented_pts[ref_idx]
+            ref_ds = dist_sets[ref_idx]
+
+            matched = []
+            for cand_idx in unaligned:
+                # 12 overlapping beacons guarantee at least C(12, 2) = 66 shared pairwise distances
+                if len(ref_ds & dist_sets[cand_idx]) < 66:
+                    continue
+
+                pos, aligned = self._align_pair(ref_pts, scanners[cand_idx])
+                if pos is not None:
+                    scanner_pos[cand_idx] = pos
+                    oriented_pts[cand_idx] = aligned
+                    matched.append(cand_idx)
+                    queue.append(cand_idx)
+
+            unaligned.difference_update(matched)
+
+        all_beacons = set()
+        for pts in oriented_pts:
+            all_beacons.update(pts)
 
         part_1 = len(all_beacons)
-        part_2 = self._max_scanner_distance(list(oriented_scanners.values()))
+        part_2 = max(
+            abs(x1 - x2) + abs(y1 - y2) + abs(z1 - z2)
+            for (x1, y1, z1), (x2, y2, z2) in combinations(scanner_pos, 2)
+        )
 
         return part_1, part_2
 
-    def _load_all_scanners(self, filename=None):
-        lines = self.load_all_input_lines(filename)
+    @staticmethod
+    def _align_pair(ref_pts, cand_pts):
+        for ix, iy, iz, sx, sy, sz in ROTATIONS:
+            rotated = [(sx * p[ix], sy * p[iy], sz * p[iz]) for p in cand_pts]
 
-        scanners = []
-        cur_scanner = None
-        for line in lines:
-            if line.startswith('---'):
-                cur_scanner = []
-                scanners.append(cur_scanner)
-            elif line == '':
-                continue
-            else:
-                point = list(int(d) for d in line.split(','))
-                cur_scanner.append(point)
-        return scanners
+            # Count translation offsets (rx - cx, ry - cy, rz - cz) between ~26x26 points
+            counts = Counter(
+                (rx - cx, ry - cy, rz - cz)
+                for rx, ry, rz in ref_pts
+                for cx, cy, cz in rotated
+            )
+            delta, best_count = counts.most_common(1)[0]
+            if best_count >= 12:
+                dx, dy, dz = delta
+                aligned = [(cx + dx, cy + dy, cz + dz) for cx, cy, cz in rotated]
+                return delta, aligned
 
-    def _locate_scanners(self, scanners):
-        all_beacons = set(tuple(p) for p in scanners[0])
-        oriented_scanners = {0: (0, 0, 0)}
-        to_orient = set(range(1, len(scanners)))
-
-        while to_orient:
-            found = []
-            for idx in to_orient:
-                scanner_pos, oriented_beacons = self._detect_scanner_overlap(all_beacons, idx, scanners[idx])
-                if scanner_pos is not None:
-                    for beacon in oriented_beacons:
-                        all_beacons.add(tuple(beacon))
-                    oriented_scanners[idx] = scanner_pos
-                    found.append(idx)
-
-            if not found:
-                raise Exception('Infinite loop detected - Some scanners do not overlap: {}'.format(to_orient))
-            to_orient.difference_update(found)
-
-        return all_beacons, oriented_scanners
-
-    def _max_scanner_distance(self, scanner_locations):
-        num_scanners = len(scanner_locations)
-
-        distances = set()
-        for idx_1 in range(num_scanners):
-            for idx_2 in range(idx_1 + 1, num_scanners):
-                distance = self._node_distance(scanner_locations[idx_1], scanner_locations[idx_2])
-                distances.add(abs(distance[0]) + abs(distance[1]) + abs(distance[2]))
-
-        return max(distances)
-
-    def _detect_scanner_overlap(self, all_beacons, idx, scanner):
-        for rot_num, do_rotate in enumerate(POINT_ROTATIONS):
-            key = idx, rot_num
-            if key not in self.rotation_memo:
-                self.rotation_memo[key] = list(do_rotate(p) for p in scanner)
-            rotated = self.rotation_memo[key]
-
-            # Get counts of deltas between beacons
-            distance_counts = defaultdict(int)
-            for test_beacon in rotated:
-                for beacon in all_beacons:
-                    distance_counts[self._node_distance(beacon, test_beacon)] += 1
-
-            # If enough beacons are accessible, then we've located this scanner
-            for delta, count in distance_counts.items():
-                if count >= 12:
-                    pos = delta
-                    oriented_beacons = [self._apply_offset(b, delta) for b in rotated]
-                    return pos, oriented_beacons
-
-        return None, []
-
-    def _node_distance(self, node_1, node_2):
-        return node_1[0] - node_2[0], node_1[1] - node_2[1], node_1[2] - node_2[2]
-
-    def _apply_offset(self, node, delta):
-        return node[0] + delta[0], node[1] + delta[1], node[2] + delta[2]
+        return None, None

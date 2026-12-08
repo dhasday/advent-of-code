@@ -1,220 +1,205 @@
-from collections import deque
-from copy import deepcopy
-
+import heapq
 from aoc.common.day_solver import DaySolver
 
-MOVEMENT_COST_MAP = {'A': 1, 'B': 10, 'C': 100, 'D': 1000}
-TARGET_X = {'A': 2, 'B': 4, 'C': 6, 'D': 8}
-X_TO_HOLE = {2: 'A', 4: 'B', 6: 'C', 8: 'D'}
-TOP_TITLE = 'T'
-PLACEHOLDER_CHAR = '.'
+HALL_STOPS = (0, 1, 3, 5, 7, 9, 10)
+ROOM_ENTRANCE = (2, 4, 6, 8)
+STEP_COST = (1, 10, 100, 1000)
+CHAR_TO_TYPE = {'A': 0, 'B': 1, 'C': 2, 'D': 3}
 
+PATH_STOPS = [[() for _ in range(4)] for _ in range(7)]
+PATH_DIST = [[0] * 4 for _ in range(7)]
+
+for h_idx, hx in enumerate(HALL_STOPS):
+    for r_idx, rx in enumerate(ROOM_ENTRANCE):
+        PATH_DIST[h_idx][r_idx] = abs(hx - rx)
+        lo, hi = (hx + 1, rx) if hx < rx else (rx, hx - 1)
+        PATH_STOPS[h_idx][r_idx] = tuple(
+            i for i, sx in enumerate(HALL_STOPS) if lo <= sx <= hi
+        )
+
+# Hallway stop indices strictly between room r1 and room r2
+ROOM_TO_ROOM_STOPS = [[() for _ in range(4)] for _ in range(4)]
+for r1 in range(4):
+    for r2 in range(4):
+        if r1 != r2:
+            lo, hi = (r1 + 2, r2 + 1) if r1 < r2 else (r2 + 2, r1 + 1)
+            ROOM_TO_ROOM_STOPS[r1][r2] = tuple(range(lo, hi + 1))
 
 class Day23Solver(DaySolver):
     year = 2021
     day = 23
 
-    # #############
-    # #...........#
-    # ###B#A#B#C###
-    #   #D#A#D#C#
-    #   #########
-    def solve_puzzle_one(self):
-        # Manually calculated
-        # A C2-1 -> T-0
-        # A C2-2 -> T-1
-        # B C1-1 -> C2-2
-        # B C3-1 -> C2-1
-        # C C4-1 -> T-9
-        # C C4-2 -> T-5
-        # D C3-2 -> C4-2
-        # C T-5  -> C3-2
-        # C T-9  -> C3-1
-        # D C1-2 -> C4-1
-        # A T-1  -> C1-2
-        # A T-0  -> C1-1
-        return 16506
-        # Example - 12521
-        initial_state = '...........BACDBCDA'
-        target_state = '...........AABBCCDD'
-        return self._solve_state(initial_state, target_state, 14000)
+    def solve_puzzles(self):
+        lines = self.load_all_input_lines()
 
-        # Real - 16506
-        initial_state = '...........BDAABDCC'
-        target_state = '...........AABBCCDD'
-        return self._solve_state(initial_state, target_state, 20000)
+        rooms_p1 = tuple(
+            (CHAR_TO_TYPE[lines[2][col]], CHAR_TO_TYPE[lines[3][col]])
+            for col in (3, 5, 7, 9)
+        )
 
-    def solve_puzzle_two(self):
-        return 48304
-        # #############
-        # #...........#
-        # ###B#A#B#C###
-        #   #D#C#B#A#
-        #   #D#B#A#C#
-        #   #D#A#D#C#
-        #   #########
+        extra_top = (3, 2, 1, 0)
+        extra_bot = (3, 1, 0, 2)
+        rooms_p2 = tuple(
+            (rooms_p1[r][0], extra_top[r], extra_bot[r], rooms_p1[r][1])
+            for r in range(4)
+        )
 
-        # noinspection SpellCheckingInspection
-        initial_state = '...........BDDDACBABBADCACC'
-        target_state = '...........AAAABBBBCCCCDDDD'
+        p1 = self._min_energy(rooms_p1, depth=2)
+        p2 = self._min_energy(rooms_p2, depth=4)
+        return p1, p2
 
-        return self._solve_state(initial_state, target_state, 50000)
+    @staticmethod
+    def _min_energy(init_rooms, depth):
+        empty_hall = (-1, -1, -1, -1, -1, -1, -1)
+        goal_rooms = tuple((r,) * depth for r in range(4))
+        goal_state = (empty_hall, goal_rooms)
+        start_state = (empty_hall, init_rooms)
 
-    def _solve_state(self, initial, target, max_cost):
-        to_check = deque()
-        to_check.append(initial)
-        state_costs = {initial: 0}
+        def heuristic(hall, rooms):
+            h_cost = 0
+            for h_idx, amph in enumerate(hall):
+                if amph != -1:
+                    h_cost += (PATH_DIST[h_idx][amph] + 1) * STEP_COST[amph]
 
-        while to_check:
-            cur_state = to_check.popleft()
-            cur_cost = state_costs[cur_state]
-            print(len(to_check), cur_cost, cur_state)
+            for r_idx, room in enumerate(rooms):
+                rx = ROOM_ENTRANCE[r_idx]
+                bad_depth = -1
+                for d in range(depth - 1, -1, -1):
+                    if room[d] != r_idx:
+                        bad_depth = d
+                        break
+                # Add triangular entry cost (1 + 2 + ... + bad_depth + 1) for amphipods entering this room
+                entry_steps = (bad_depth + 1) * (bad_depth + 2) // 2
+                h_cost += entry_steps * STEP_COST[r_idx]
 
-            cur_top, cur_holes = self._from_state_string(cur_state)
-            available_moves = self._get_available_moves(cur_top, cur_holes)
-            for move in available_moves:
-                adj_state = self._apply_move(cur_top, cur_holes, move)
-                adj_cost = state_costs.get(adj_state)
-                new_cost = cur_cost + move[4]
-                if (adj_cost is None or new_cost < adj_cost) and new_cost < max_cost:
-                    state_costs[adj_state] = new_cost
-                    if adj_state not in to_check:
-                        to_check.append(adj_state)
+                for d in range(bad_depth + 1):
+                    amph = room[d]
+                    if amph != -1:
+                        steps_out = d + 1
+                        horiz = abs(rx - ROOM_ENTRANCE[amph]) if amph != r_idx else 2
+                        h_cost += (steps_out + horiz) * STEP_COST[amph]
+            return h_cost
 
-                if adj_state == target:
-                    print(adj_state, adj_cost)
+        pq = [(heuristic(empty_hall, init_rooms), 0, start_state)]
+        best_cost = {start_state: 0}
 
-        return state_costs.get(target, 'ERROR')
-
-    def _get_available_moves(self, top, holes):
-        available_moves = self._get_available_moves_from_hallway(top, holes)
-
-        for hole, values in holes.items():
-            available_moves.extend(self._get_available_moves_for_hole(top, hole, values))
-
-        return available_moves
-
-    def _get_available_moves_from_hallway(self, top, holes):
-        available_moves = []
-        # Check move from hallway to correct hole
-        for idx, val in enumerate(top):
-            if val == PLACEHOLDER_CHAR:
+        while pq:
+            f_score, g_cost, state = heapq.heappop(pq)
+            if state == goal_state:
+                return g_cost
+            if g_cost > best_cost.get(state, 10**9):
                 continue
 
-            if holes[val][0] != '.':
-                continue
+            hall, rooms = state
 
-            if self._can_move_to_target_hole(top, holes[val], idx, val):
-                pass
-            if self._can_move_to_target_hole(top, holes[val], idx, val):
-                target_hole = TARGET_X.get(val)
-                cost = abs(idx - target_hole) + 1
-                available_moves.append(
-                    ('T', idx, val, 0, cost * MOVEMENT_COST_MAP[val])
-                )
-        return available_moves
+            # 1a. Forced macro-move: Hallway -> Home Room
+            forced_home = False
+            for h_idx, amph in enumerate(hall):
+                if amph == -1:
+                    continue
+                room = rooms[amph]
+                if any(slot != -1 and slot != amph for slot in room):
+                    continue
+                if any(hall[mid] != -1 for mid in PATH_STOPS[h_idx][amph]):
+                    continue
 
-    def _get_available_moves_for_hole(self, top, hole, values):
-        available_moves = []
+                target_d = depth - 1
+                while room[target_d] != -1:
+                    target_d -= 1
 
-        hole_idx = TARGET_X[hole]
-        for idx, val in enumerate(values):
-            if val == PLACEHOLDER_CHAR:
-                continue
+                move_cost = (PATH_DIST[h_idx][amph] + target_d + 1) * STEP_COST[amph]
+                new_hall = hall[:h_idx] + (-1,) + hall[h_idx + 1:]
+                new_room = room[:target_d] + (amph,) + room[target_d + 1:]
+                new_rooms = rooms[:amph] + (new_room,) + rooms[amph + 1:]
+                nxt_state = (new_hall, new_rooms)
+                ng = g_cost + move_cost
 
-            if idx == 0:
-                possible_exit_moves = self._get_possible_exit_moves(hole_idx, top, val)
-                move_cost = MOVEMENT_COST_MAP[val]
-                for move in possible_exit_moves:
-                    available_moves.append((hole, idx, move[0], move[1], move_cost * move[2]))
-            if idx > 0 and values[idx - 1] == PLACEHOLDER_CHAR:
-                available_moves.append((hole, idx, hole, idx - 1, MOVEMENT_COST_MAP[val]))
-            if idx < len(values) - 1 and values[idx + 1] == PLACEHOLDER_CHAR:
-                available_moves.append((hole, idx, hole, idx + 1, MOVEMENT_COST_MAP[val]))
-        return available_moves
-
-    def _can_move_to_target_hole(self, top, hole, idx, val):
-        # if hole is empty or only has val
-        for v in hole:
-            if v not in (PLACEHOLDER_CHAR, val):
-                return False
-
-        target_hole = TARGET_X.get(val)
-        if idx < target_hole:
-            for v in top[idx:target_hole]:
-                if v != '.':
-                    return False
-        else:
-            for v in top[idx:target_hole:-1]:
-                if v != '.':
-                    return False
-
-        return True
-
-    def _get_possible_exit_moves(self, hole_idx, top, val):
-        possible_exits = []
-        if top[hole_idx] != PLACEHOLDER_CHAR:
-            return possible_exits
-
-        for i, top_val in enumerate(top[hole_idx + 1:], 1):
-            if top_val != '.':
+                if ng < best_cost.get(nxt_state, 10**9):
+                    best_cost[nxt_state] = ng
+                    heapq.heappush(pq, (ng + heuristic(new_hall, new_rooms), ng, nxt_state))
+                forced_home = True
                 break
-            target_idx = hole_idx + i
-            if target_idx not in X_TO_HOLE:
-                possible_exits.append(
-                    ('T', target_idx, i + 1)
-                )
 
-        for i, top_val in enumerate(top[:hole_idx][::-1], 1):
-            if top_val != '.':
+            if forced_home:
+                continue
+
+            # 1b. Forced macro-move: Incomplete Room -> Home Room directly
+            for r_idx, room in enumerate(rooms):
+                src_d = -1
+                amph = -1
+                for d in range(depth):
+                    if room[d] != -1:
+                        src_d = d
+                        amph = room[d]
+                        break
+                if amph == -1 or amph == r_idx:
+                    continue
+
+                dest_room = rooms[amph]
+                if any(slot != -1 and slot != amph for slot in dest_room):
+                    continue
+                if any(hall[mid] != -1 for mid in ROOM_TO_ROOM_STOPS[r_idx][amph]):
+                    continue
+
+                target_d = depth - 1
+                while dest_room[target_d] != -1:
+                    target_d -= 1
+
+                horiz = abs(ROOM_ENTRANCE[r_idx] - ROOM_ENTRANCE[amph])
+                move_cost = (src_d + 1 + horiz + target_d + 1) * STEP_COST[amph]
+
+                new_src = room[:src_d] + (-1,) + room[src_d + 1:]
+                new_dst = dest_room[:target_d] + (amph,) + dest_room[target_d + 1:]
+                new_rooms = list(rooms)
+                new_rooms[r_idx] = new_src
+                new_rooms[amph] = new_dst
+                nxt_state = (hall, tuple(new_rooms))
+                ng = g_cost + move_cost
+
+                if ng < best_cost.get(nxt_state, 10**9):
+                    best_cost[nxt_state] = ng
+                    heapq.heappush(pq, (ng + heuristic(hall, nxt_state[1]), ng, nxt_state))
+                forced_home = True
                 break
-            target_idx = hole_idx - i
-            if target_idx not in X_TO_HOLE:
-                possible_exits.append(
-                    ('T', target_idx, i + 1)
-                )
 
-        return possible_exits
+            if forced_home:
+                continue
 
-    def _stringify_state(self, top, holes):
-        state = ''.join(top)
-        state += ''.join(holes['A'])
-        state += ''.join(holes['B'])
-        state += ''.join(holes['C'])
-        state += ''.join(holes['D'])
-        return state
+            # 2. Room -> Hallway stops
+            for r_idx, room in enumerate(rooms):
+                if all(slot == -1 or slot == r_idx for slot in room):
+                    continue
 
-    def _from_state_string(self, state):
-        top = [c for c in state[:11]]
-        length = (len(state) - 11) // 4
-        bound_2 = 11 + length
-        bound_3 = bound_2 + length
-        bound_4 = bound_3 + length
-        holes = {
-            'A': [c for c in state[11:bound_2]],
-            'B': [c for c in state[bound_2:bound_3]],
-            'C': [c for c in state[bound_3:bound_4]],
-            'D': [c for c in state[bound_4:]],
-        }
-        return top, holes
+                src_d = 0
+                while room[src_d] == -1:
+                    src_d += 1
+                amph = room[src_d]
 
-    def _apply_move(self, cur_top, cur_holes, move):
-        next_top = cur_top.copy()
-        next_holes = deepcopy(cur_holes)
+                new_room = room[:src_d] + (-1,) + room[src_d + 1:]
+                new_rooms = rooms[:r_idx] + (new_room,) + rooms[r_idx + 1:]
+                step_unit = STEP_COST[amph]
+                steps_out = src_d + 1
 
-        col_1 = move[0]
-        idx_1 = move[1]
-        col_2 = move[2]
-        idx_2 = move[3]
+                for h_idx in range(r_idx + 1, -1, -1):
+                    if hall[h_idx] != -1:
+                        break
+                    move_cost = (steps_out + PATH_DIST[h_idx][r_idx]) * step_unit
+                    new_hall = hall[:h_idx] + (amph,) + hall[h_idx + 1:]
+                    nxt_state = (new_hall, new_rooms)
+                    ng = g_cost + move_cost
+                    if ng < best_cost.get(nxt_state, 10**9):
+                        best_cost[nxt_state] = ng
+                        heapq.heappush(pq, (ng + heuristic(new_hall, new_rooms), ng, nxt_state))
 
-        if col_1 == 'T':
-            next_top[idx_1] = cur_top[idx_2] if col_2 == 'T' else cur_holes[col_2][idx_2]
-        else:
-            next_holes[col_1][idx_1] = cur_top[idx_2] if col_2 == 'T' else cur_holes[col_2][idx_2]
+                for h_idx in range(r_idx + 2, 7):
+                    if hall[h_idx] != -1:
+                        break
+                    move_cost = (steps_out + PATH_DIST[h_idx][r_idx]) * step_unit
+                    new_hall = hall[:h_idx] + (amph,) + hall[h_idx + 1:]
+                    nxt_state = (new_hall, new_rooms)
+                    ng = g_cost + move_cost
+                    if ng < best_cost.get(nxt_state, 10**9):
+                        best_cost[nxt_state] = ng
+                        heapq.heappush(pq, (ng + heuristic(new_hall, new_rooms), ng, nxt_state))
 
-        if col_2 == 'T':
-            next_top[idx_2] = cur_top[idx_1] if col_1 == 'T' else cur_holes[col_1][idx_1]
-        else:
-            next_holes[col_2][idx_2] = cur_top[idx_1] if col_1 == 'T' else cur_holes[col_1][idx_1]
-
-        return self._stringify_state(next_top, next_holes)
+        raise Exception("No solution found")

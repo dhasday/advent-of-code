@@ -1,6 +1,3 @@
-from collections import deque
-from copy import deepcopy
-
 from aoc.common.day_solver import DaySolver
 
 
@@ -10,50 +7,62 @@ class Day25Solver(DaySolver):
 
     def solve_puzzle_one(self):
         lines = self.load_all_input_lines()
+        height = len(lines)
+        width = len(lines[0])
+        high_bit = 1 << (width - 1)
 
-        grid = [[v for v in line] for line in lines]
+        # Bit c represents column c (bit 0 = leftmost column, bit width-1 = rightmost column)
+        east = [0] * height
+        south = [0] * height
 
-        size_x = len(grid[0])
-        size_y = len(grid)
-        for i in range(1, 500):
-            grid, n_moves_right = self._process_moves(grid, size_x, size_y)
-            # grid, n_moves_down = self._process_move_down(grid, size_x, size_y)
-            if n_moves_right == 0:
-                return i
+        for r, line in enumerate(lines):
+            e_mask = 0
+            s_mask = 0
+            for c, ch in enumerate(line):
+                if ch == '>':
+                    e_mask |= 1 << c
+                elif ch == 'v':
+                    s_mask |= 1 << c
+            east[r] = e_mask
+            south[r] = s_mask
 
-        return 'ERROR'
+        step = 0
+        while True:
+            step += 1
+            moved = False
+
+            # 1. Move all east-facing cucumbers ('>') simultaneously per row
+            for r in range(height):
+                e = east[r]
+                if not e:
+                    continue
+                occ = e | south[r]
+                # Shift east by +1 column (bit c -> bit c+1, wrapping high_bit -> bit 0)
+                shifted = ((e & ~high_bit) << 1) | (1 if (e & high_bit) else 0)
+                can_enter = shifted & ~occ
+                if can_enter:
+                    moved = True
+                    # Origin bits of cucumbers that successfully moved east
+                    vacated = (can_enter >> 1) | (high_bit if (can_enter & 1) else 0)
+                    east[r] = (e ^ vacated) | can_enter
+
+            # 2. Move all south-facing cucumbers ('v') simultaneously across rows
+            next_south = south[:]
+            for r in range(height):
+                s = south[r]
+                if not s:
+                    continue
+                nr = 0 if r + 1 == height else r + 1
+                occ_below = east[nr] | south[nr]
+                can_drop = s & ~occ_below
+                if can_drop:
+                    moved = True
+                    next_south[r] ^= can_drop
+                    next_south[nr] |= can_drop
+            south = next_south
+
+            if not moved:
+                return step
 
     def solve_puzzle_two(self):
         return 'ALL DONE!'
-
-    def _process_moves(self, grid, size_x, size_y):
-        num_moves = 0
-        next_grid = [['.'] * size_x for _ in range(size_y)]
-        for y in range(size_y):
-            for x in range(size_x):
-                val = grid[y][x]
-                if val == '>':
-                    cmp_idx_x = 0 if x == (size_x - 1) else x + 1
-                    if grid[y][cmp_idx_x] == '.':
-                        next_grid[y][cmp_idx_x] = val
-                        num_moves += 1
-                    else:
-                        next_grid[y][x] = val
-                elif val == 'v':
-                    cmp_idx_y = 0 if y == (size_y - 1) else y + 1
-                    if self._can_move_down(grid, size_x, x, cmp_idx_y):
-                        next_grid[cmp_idx_y][x] = val
-                        num_moves += 1
-                    else:
-                        next_grid[y][x] = val
-        return next_grid, num_moves
-
-    def _can_move_down(self, grid, size_x, x, y):
-        if grid[y][x] == '.':
-            cmp_idx_x = size_x - 1 if x == 0 else x - 1
-            return grid[y][cmp_idx_x] != '>'
-        elif grid[y][x] == '>':
-            cmp_idx_x = 0 if x == (size_x - 1) else x + 1
-            return grid[y][cmp_idx_x] == '.'
-
-        return False

@@ -5,186 +5,99 @@ class Day18Solver(DaySolver):
     year = 2021
     day = 18
 
-    def solve_puzzle_one(self):
+    def solve_puzzles(self):
         lines = self.load_all_input_lines()
+        parsed = [self._parse_flat(line) for line in lines]
 
-        all_numbers = [self.parse_line(line) for line in lines]
+        # Part 1: Sum all numbers sequentially
+        cur_vals, cur_depths = parsed[0]
+        for next_vals, next_depths in parsed[1:]:
+            cur_vals, cur_depths = self._add_and_reduce(
+                cur_vals, cur_depths, next_vals, next_depths
+            )
+        p1 = self._magnitude(cur_vals, cur_depths)
 
-        total = all_numbers[0]
-        for num in all_numbers[1:]:
-            total += num
-
-        return total.magnitude()
-
-    def solve_puzzle_two(self):
-        lines = self.load_all_input_lines()
-
-        magnitudes = set()
-        for line_1 in lines:
-            for line_2 in lines:
-                if line_1 == line_2:
+        # Part 2: Maximum magnitude over all ordered pairs (i != j)
+        best = 0
+        n = len(parsed)
+        for i in range(n):
+            v1, d1 = parsed[i]
+            for j in range(n):
+                if i == j:
                     continue
-                num_1 = self.parse_line(line_1)
-                num_2 = self.parse_line(line_2)
-                total = num_1 + num_2
-                magnitudes.add(total.magnitude())
-        return max(magnitudes)
+                v2, d2 = parsed[j]
+                rv, rd = self._add_and_reduce(v1, d1, v2, d2)
+                mag = self._magnitude(rv, rd)
+                if mag > best:
+                    best = mag
 
-    def parse_line(self, line):
-        num, _ = self._parse_line(line)
-        return num
+        return p1, best
 
-    def _parse_line(self, line, start_idx=0, parent=None):
-        number = SnailNumber(parent=parent)
-        cur_pos = start_idx + 1
-        while cur_pos < len(line):
-            cur_val = line[cur_pos]
+    @staticmethod
+    def _parse_flat(line):
+        vals = []
+        depths = []
+        depth = 0
+        for ch in line:
+            if ch == '[':
+                depth += 1
+            elif ch == ']':
+                depth -= 1
+            elif ch != ',':
+                vals.append(ord(ch) - 48)
+                depths.append(depth)
+        return vals, depths
 
-            if cur_val == '[':
-                subnumber, cur_pos = self._parse_line(line, cur_pos, number)
-            elif cur_val in ',]':
-                cur_pos += 1
-                continue
-            else:
-                subnumber = int(line[cur_pos])
-                cur_pos += 1
+    @staticmethod
+    def _add_and_reduce(v1, d1, v2, d2):
+        vals = v1 + v2
+        depths = [d + 1 for d in d1] + [d + 1 for d in d2]
 
-            if number.left is None:
-                number.left = subnumber
-            else:
-                number.right = subnumber
-                return number, cur_pos
-
-        return 'ERROR', 'ERROR'
-
-
-class SnailNumber(object):
-    def __init__(self, left=None, right=None, parent=None):
-        self.left = left
-        self.right = right
-        self.parent = parent
-
-    def __repr__(self):
-        return '[{},{}]'.format(self.left, self.right)
-
-    def __add__(self, other):
-        result = self.__class__(self, other)
-        self.parent = result
-        other.parent = result
-        result.reduce()
-        return result
-
-    def magnitude(self):
-        if isinstance(self.left, self.__class__):
-            total = 3 * self.left.magnitude()
-        else:
-            total = 3 * self.left
-
-        if isinstance(self.right, self.__class__):
-            total += 2 * self.right.magnitude()
-        else:
-            total += 2 * self.right
-
-        return total
-
-    def reduce(self):
         while True:
-            if self._explode():
-                continue
-            if self._split():
-                continue
-            return
+            # 1. Explode all depth-5 pairs in a single left-to-right pass
+            i = 0
+            n = len(vals)
+            while i < n:
+                if depths[i] == 5:
+                    if i > 0:
+                        vals[i - 1] += vals[i]
+                    if i + 2 < n:
+                        vals[i + 2] += vals[i + 1]
+                    vals[i] = 0
+                    depths[i] = 4
+                    del vals[i + 1]
+                    del depths[i + 1]
+                    n -= 1
+                i += 1
 
-    def _explode(self, cur_depth=1):
-        if isinstance(self.left, self.__class__):
-            if cur_depth == 4:
-                self.left._do_explode()
-                self.left = 0
-                return True
-            elif self.left._explode(cur_depth + 1):
-                return True
-        if isinstance(self.right, self.__class__):
-            if cur_depth == 4:
-                self.right._do_explode()
-                self.right = 0
-                return True
-            elif self.right._explode(cur_depth + 1):
-                return True
-        return False
+            # 2. Find the leftmost value >= 10 and split it
+            did_split = False
+            for i, v in enumerate(vals):
+                if v >= 10:
+                    left = v >> 1
+                    right = v - left
+                    nd = depths[i] + 1
+                    vals[i] = left
+                    depths[i] = nd
+                    vals.insert(i + 1, right)
+                    depths.insert(i + 1, nd)
+                    did_split = True
+                    break
 
-    def _do_explode(self):
-        left_target, is_left = self._find_left_target()
-        if left_target is not None:
-            if is_left:
-                left_target.left += self.left
-            else:
-                left_target.right += self.left
+            if not did_split:
+                break
 
-        right_target, is_left = self._find_right_target()
-        if right_target is not None:
-            if is_left:
-                right_target.left += self.right
-            else:
-                right_target.right += self.right
+        return vals, depths
 
-        return False
-
-    def _find_left_target(self):
-        cur_node = self
-        while cur_node.parent and cur_node == cur_node.parent.left:
-            cur_node = cur_node.parent
-
-        if not cur_node.parent:
-            return None, None
-
-        search_node = cur_node.parent.left
-        if isinstance(search_node, int):
-            return cur_node.parent, True
-
-        while not isinstance(search_node.right, int):
-            search_node = search_node.right
-
-        return search_node, False
-
-    def _find_right_target(self):
-        cur_node = self
-        while cur_node.parent and cur_node == cur_node.parent.right:
-            cur_node = cur_node.parent
-
-        if not cur_node.parent:
-            return None, None
-
-        search_node = cur_node.parent.right
-        if isinstance(search_node, int):
-            return cur_node.parent, False
-
-        while not isinstance(search_node.left, int):
-            search_node = search_node.left
-
-        return search_node, True
-
-    def _split(self):
-        did_split = False
-        if isinstance(self.left, int):
-            if self.left > 9:
-                self.left = self._do_split(self.left)
-                did_split = True
-        elif self.left._split():
-            did_split = True
-
-        if did_split:
-            return True
-
-        if isinstance(self.right, int):
-            if self.right > 9:
-                self.right = self._do_split(self.right)
-                did_split = True
-        elif self.right._split():
-            did_split = True
-
-        return did_split
-
-    def _do_split(self, value):
-        left_val = value // 2
-        right_val = left_val + 1 if value % 2 == 1 else left_val
-        return self.__class__(left_val, right_val, self)
+    @staticmethod
+    def _magnitude(vals, depths):
+        v_stack = []
+        d_stack = []
+        for v, d in zip(vals, depths):
+            while d_stack and d_stack[-1] == d:
+                v = 3 * v_stack.pop() + 2 * v
+                d_stack.pop()
+                d -= 1
+            v_stack.append(v)
+            d_stack.append(d)
+        return v_stack[0]
