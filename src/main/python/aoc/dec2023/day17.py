@@ -1,130 +1,94 @@
-import dataclasses
-from collections import deque
-from typing import Tuple
-
-from aoc.common.breadth_first_search import BreadthFirstSearch
 from aoc.common.day_solver import DaySolver
-from aoc.common.dijkstra_search import DijkstraSearch
-
-NORTH = -1, 0
-SOUTH = 1, 0
-EAST = 0, 1
-WEST = 0, -1
-
-VALID_DIRECTIONS = {
-    NORTH: [NORTH, WEST, EAST],
-    SOUTH: [SOUTH, EAST, WEST],
-    EAST: [EAST, NORTH, SOUTH],
-    WEST: [WEST, SOUTH, NORTH],
-}
-
-
-@dataclasses.dataclass
-class State:
-    position: Tuple[int, int]
-    direction: Tuple[int, int]
-    dir_count: int
-
-    def __eq__(self, other):
-        return self.position == other.position \
-            and self.direction == other.direction \
-            and self.dir_count == other.dir_count
-
-    def __lt__(self, other):
-        if self.position != other.position:
-            return self.position < other.position
-        if self.direction != other.direction:
-            return self.direction < other.direction
-        return self.dir_count < other.dir_count
-    def __hash__(self):
-        return hash(tuple([self.position, self.direction, self.dir_count]))
-
 
 class Day17Solver(DaySolver):
     year = 2023
     day = 17
 
-    heat_map = None
-    size_rows = None
-    size_cols = None
-
-    def setup(self):
+    def solve_puzzles(self):
         lines = self.load_all_input_lines()
+        rows = len(lines)
+        cols = len(lines[0])
+        grid = [[int(ch) for ch in line] for line in lines]
 
-        self.heat_map = {}
-        for row, line in enumerate(lines):
-            for col, val in enumerate(line):
-                self.heat_map[(row, col)] = int(val)
+        ans_p1 = self._shortest_heat_loss(grid, rows, cols, min_step=1, max_step=3)
+        ans_p2 = self._shortest_heat_loss(grid, rows, cols, min_step=4, max_step=10)
+        return ans_p1, ans_p2
 
-        self.size_rows = len(lines)
-        self.size_cols = len(lines[0])
+    @staticmethod
+    def _shortest_heat_loss(grid, rows, cols, min_step, max_step):
+        target_r = rows - 1
+        target_c = cols - 1
+        total_states = rows * cols * 2
+        INF = 10**9
+        dist = [INF] * total_states
 
-    def solve_puzzle_one(self):
-        def _find_adjacent_nodes(cur_state):
-            adj_positions = []
+        # Max single jump cost is 9 * max_step (at most 90), so a 128-slot ring buffer suffices
+        ring_mask = 127
+        buckets = [[] for _ in range(128)]
 
-            if cur_state.dir_count == 0:
-                return [
-                    (State((0, 0), EAST, 1), 0),
-                    (State((0, 0), SOUTH, 1), 0)
-                ]
+        # Start at (0, 0) ready to move either horizontally (ori=0) or vertically (ori=1)
+        dist[0] = 0
+        dist[1] = 0
+        buckets[0].append(0)
+        buckets[0].append(1)
 
-            for direction in VALID_DIRECTIONS[cur_state.direction]:
-                next_pos = cur_state.position[0] + direction[0], cur_state.position[1] + direction[1]
-                next_cost = self.heat_map.get(next_pos)
-                if next_cost is None:
-                    continue
+        cur_cost = 0
+        remaining = 2
 
-                if cur_state.direction == direction:
-                    if cur_state.dir_count < 3:
-                        adj_positions.append((State(next_pos, direction, cur_state.dir_count + 1), next_cost))
-                else:
-                    adj_positions.append((State(next_pos, direction, 1), next_cost))
+        while remaining > 0:
+            bucket = buckets[cur_cost & ring_mask]
+            if not bucket:
+                cur_cost += 1
+                continue
 
-            return adj_positions
+            state = bucket.pop()
+            remaining -= 1
 
-        start_pos = State((0, 0), EAST, 0)
-        targets = self._get_end_targets(1, 3)
+            if cur_cost > dist[state]:
+                continue
 
-        search = DijkstraSearch(_find_adjacent_nodes)
-        _, distance = search.find_shortest_path_to_any(start_pos, targets)
-        return distance
+            ori = state & 1
+            pos = state >> 1
+            r = pos // cols
+            c = pos % cols
 
-    def solve_puzzle_two(self):
-        def _find_adjacent_nodes(cur_state):
-            adj_positions = []
+            if r == target_r and c == target_c:
+                return cur_cost
 
-            if cur_state.dir_count == 0:
-                return [
-                    (State((0, 0), EAST, 1), 0),
-                    (State((0, 0), SOUTH, 1), 0)
-                ]
+            next_ori = 1 - ori
+            if ori == 0:
+                # Arrived horizontally -> turn North (-1, 0) or South (+1, 0)
+                for dr in (-1, 1):
+                    acc_cost = cur_cost
+                    nr = r
+                    for step in range(1, max_step + 1):
+                        nr += dr
+                        if not (0 <= nr < rows):
+                            break
+                        acc_cost += grid[nr][c]
+                        if step >= min_step:
+                            nstate = (nr * cols + c) * 2 + next_ori
+                            if acc_cost < dist[nstate]:
+                                dist[nstate] = acc_cost
+                                buckets[acc_cost & ring_mask].append(nstate)
+                                remaining += 1
+            else:
+                # Arrived vertically -> turn West (0, -1) or East (0, +1)
+                row_grid = grid[r]
+                row_offset = r * cols
+                for dc in (-1, 1):
+                    acc_cost = cur_cost
+                    nc = c
+                    for step in range(1, max_step + 1):
+                        nc += dc
+                        if not (0 <= nc < cols):
+                            break
+                        acc_cost += row_grid[nc]
+                        if step >= min_step:
+                            nstate = (row_offset + nc) * 2 + next_ori
+                            if acc_cost < dist[nstate]:
+                                dist[nstate] = acc_cost
+                                buckets[acc_cost & ring_mask].append(nstate)
+                                remaining += 1
 
-            for direction in VALID_DIRECTIONS[cur_state.direction]:
-                next_pos = cur_state.position[0] + direction[0], cur_state.position[1] + direction[1]
-                next_cost = self.heat_map.get(next_pos)
-                if next_cost is None:
-                    continue
-
-                if cur_state.direction == direction:
-                    if cur_state.dir_count < 10:
-                        adj_positions.append((State(next_pos, direction, cur_state.dir_count + 1), next_cost))
-                elif cur_state.dir_count > 3:
-                    adj_positions.append((State(next_pos, direction, 1), next_cost))
-
-            return adj_positions
-
-        start_pos = State((0, 0), EAST, 0)
-        targets = self._get_end_targets(4, 10)
-
-        search = DijkstraSearch(_find_adjacent_nodes)
-        _, distance = search.find_shortest_path_to_any(start_pos, targets)
-        return distance
-
-    def _get_end_targets(self, min_count, max_count):
-        end_pos = self.size_rows - 1, self.size_cols - 1
-        targets = set()
-        for i in range(min_count, max_count + 1):
-            targets.add(State(end_pos, SOUTH, i))
-            targets.add(State(end_pos, EAST, i))
-        return targets
+        raise Exception("No path found")

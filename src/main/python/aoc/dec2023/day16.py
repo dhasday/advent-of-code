@@ -1,93 +1,114 @@
-from collections import deque
-
 from aoc.common.day_solver import DaySolver
-
-NORTH = -1, 0
-SOUTH = 1, 0
-EAST = 0, 1
-WEST = 0, -1
-
-
-DIRECTIONs = {
-    ('|', EAST): [NORTH, SOUTH],
-    ('|', WEST): [NORTH, SOUTH],
-    ('-', NORTH): [WEST, EAST],
-    ('-', SOUTH): [WEST, EAST],
-    ('/', WEST): [SOUTH],
-    ('/', EAST): [NORTH],
-    ('/', NORTH): [EAST],
-    ('/', SOUTH): [WEST],
-    ('\\', WEST): [NORTH],
-    ('\\', EAST): [SOUTH],
-    ('\\', NORTH): [WEST],
-    ('\\', SOUTH): [EAST],
-}
-
 
 class Day16Solver(DaySolver):
     year = 2023
     day = 16
 
-    size_rows = None
-    size_cols = None
-    mirrors = None
-
     def solve_puzzles(self):
         lines = self.load_all_input_lines()
+        rows = len(lines)
+        cols = len(lines[0])
+        stride = cols + 2
+        total_cells = (rows + 2) * stride
 
-        self.size_rows = len(lines)
-        self.size_cols = len(lines[0])
-        self.mirrors = {}
-        for row, line in enumerate(lines):
-            for col, val in enumerate(line):
-                if val != '.':
-                    self.mirrors[row, col] = val
+        # Build a padded 1D grid with '#' border to eliminate bounds checks
+        grid = ['#'] * total_cells
+        for r, line in enumerate(lines, start=1):
+            base = r * stride + 1
+            for c, ch in enumerate(line):
+                grid[base + c] = ch
 
-        ans_one = None
-        ans_two = 0
-        for start_row in range(0, self.size_rows + 1):
-            energized = self._get_energized_tiles((start_row, 0), EAST)
-            if start_row == 0:
-                ans_one = energized
-            ans_two = max(ans_two, energized)
+        # Directions: 0 = North, 1 = East, 2 = South, 3 = West
+        deltas = (-stride, 1, stride, -1)
+        reflect = {
+            '/': ((1,), (0,), (3,), (2,)),
+            '\\': ((3,), (2,), (1,), (0,)),
+            '|': ((0,), (0, 2), (2,), (0, 2)),
+            '-': ((1, 3), (1,), (1, 3), (3,)),
+        }
 
-            energized = self._get_energized_tiles((start_row, self.size_cols - 1), WEST)
-            ans_two = max(ans_two, energized)
+        # Precompute straight-line jumps from every state = (pos << 2) | d
+        # next_states[state] -> tuple of outgoing packed states
+        # segment_cells[state] -> tuple of flat cell indices energized along that segment
+        next_states = [()] * (total_cells * 4)
+        segment_cells = [()] * (total_cells * 4)
 
-        for start_col in range(0, self.size_cols + 1):
-            energized = self._get_energized_tiles((0, start_col), SOUTH)
-            ans_two = max(ans_two, energized)
+        for r in range(1, rows + 1):
+            for c in range(1, cols + 1):
+                start_pos = r * stride + c
+                for d in range(4):
+                    state = (start_pos << 2) | d
+                    step = deltas[d]
+                    curr = start_pos
+                    cells = []
 
-            energized = self._get_energized_tiles((self.size_rows - 1, start_col), NORTH)
-            ans_two = max(ans_two, energized)
+                    # Walk straight until hitting a deflecting object or the '#' border
+                    while True:
+                        ch = grid[curr]
+                        if ch == '#':
+                            next_states[state] = ()
+                            segment_cells[state] = tuple(cells)
+                            break
+
+                        cells.append(curr)
+                        if ch == '.' or (ch == '-' and (d == 1 or d == 3)) or (ch == '|' and (d == 0 or d == 2)):
+                            curr += step
+                            continue
+
+                        # Hit a mirror or perpendicular splitter: record outgoing states
+                        out = []
+                        for nd in reflect[ch][d]:
+                            npos = curr + deltas[nd]
+                            if grid[npos] != '#':
+                                out.append((npos << 2) | nd)
+                        next_states[state] = tuple(out)
+                        segment_cells[state] = tuple(cells)
+                        break
+
+        def trace(init_state, skipped_starts):
+            seen_state = bytearray(total_cells * 4)
+            energized = bytearray(total_cells)
+            stack = [init_state]
+            seen_state[init_state] = 1
+
+            while stack:
+                st = stack.pop()
+                for cell in segment_cells[st]:
+                    energized[cell] = 1
+
+                outs = next_states[st]
+                if not outs:
+                    # Beam exited through the last energized cell; prune its reverse border entry
+                    last_cell = segment_cells[st][-1]
+                    exit_dir = st & 3
+                    opp_dir = exit_dir ^ 2
+                    skipped_starts.add((last_cell << 2) | opp_dir)
+                else:
+                    for nst in outs:
+                        if not seen_state[nst]:
+                            seen_state[nst] = 1
+                            stack.append(nst)
+
+            return energized.count(1)
+
+        skipped = set()
+        top_left = (1 * stride + 1) << 2 | 1
+        ans_one = trace(top_left, skipped)
+        ans_two = ans_one
+
+        starts = []
+        for r in range(1, rows + 1):
+            starts.append(((r * stride + 1) << 2) | 1)
+            starts.append(((r * stride + cols) << 2) | 3)
+        for c in range(1, cols + 1):
+            starts.append(((1 * stride + c) << 2) | 2)
+            starts.append(((rows * stride + c) << 2) | 0)
+
+        for st in starts:
+            if st in skipped:
+                continue
+            val = trace(st, skipped)
+            if val > ans_two:
+                ans_two = val
 
         return ans_one, ans_two
-
-    def _get_energized_tiles(self, start_pos, start_dir):
-        seen = set()  # (pos, dir)
-        to_check = deque()
-        to_check.append((start_pos, start_dir))
-
-        while to_check:
-            cur_pos, cur_dir = to_check.popleft()
-            if (cur_pos, cur_dir) in seen:
-                continue
-
-            if 0 > cur_pos[0] or cur_pos[0] >= self.size_rows:
-                continue
-
-            if 0 > cur_pos[1] or cur_pos[1] >= self.size_cols:
-                continue
-
-            seen.add((cur_pos, cur_dir))
-
-            next_offsets = self._get_next_offsets(cur_pos, cur_dir)
-            for offset in next_offsets:
-                next_pos = cur_pos[0] + offset[0], cur_pos[1] + offset[1]
-                to_check.append((next_pos, offset))
-
-        return len(set(v[0] for v in seen))
-
-    def _get_next_offsets(self, cur_pos, cur_dir):
-        cur_val = self.mirrors.get(cur_pos)
-        return DIRECTIONs.get((cur_val, cur_dir), [cur_dir])

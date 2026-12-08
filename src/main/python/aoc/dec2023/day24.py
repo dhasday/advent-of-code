@@ -1,84 +1,98 @@
-import dataclasses
-from functools import cache
+from fractions import Fraction
 from itertools import combinations
-
-import z3
 
 from aoc.common import helpers
 from aoc.common.day_solver import DaySolver
-
-
-@dataclasses.dataclass
-class Hailstone:
-    pos: tuple[int, int, int]
-    vel: tuple[int, int, int]
-
-    @cache
-    def get_abc_2d(self):
-        pos_2 = self.pos[0] + self.vel[0] * 5, self.pos[1] + self.vel[1] * 5
-
-        a = pos_2[1] - self.pos[1]
-        b = self.pos[0] - pos_2[0]
-        c = a * self.pos[0] + b * self.pos[1]
-
-        return a, b, c
-
-    def __hash__(self):
-        return hash(tuple([*self.pos, *self.vel]))
 
 
 class Day24Solver(DaySolver):
     year = 2023
     day = 24
 
-    hailstones = None
-
-    def setup(self):
+    def solve_puzzles(self):
         lines = self.load_all_input_lines()
 
-        self.hailstones = []
+        hailstones = []
+        lines_2d = []
         for line in lines:
-            numbers = [int(v) for v in helpers.ALL_NUMBERS_REGEX.findall(line)]
-            self.hailstones.append(Hailstone(numbers[0:3], numbers[3:]))
+            px, py, pz, vx, vy, vz = map(int, helpers.ALL_NUMBERS_REGEX.findall(line))
+            hailstones.append((px, py, pz, vx, vy, vz))
+            # Precompute 2D line coefficients a*x + b*y = c (scaled by 1 since direction is invariant)
+            lines_2d.append((px, py, vx, vy, vy, -vx, vy * px - vx * py))
 
-    def solve_puzzle_one(self):
-        min_value = 200000000000000
-        max_value = 400000000000000
-
-        def value_in_range(value):
-            return min_value <= value <= max_value
-
+        # Part 1: 2D Ray intersections in [2e14, 4e14]
+        min_val = 200_000_000_000_000
+        max_val = 400_000_000_000_000
         count = 0
-        for h1, h2 in combinations(self.hailstones, 2):
-            h1_a, h1_b, h1_c = h1.get_abc_2d()
-            h2_a, h2_b, h2_c = h2.get_abc_2d()
 
-            det = (h1_a * h2_b) - (h2_a * h1_b)
+        for (x1, y1, vx1, vy1, a1, b1, c1), (x2, y2, vx2, vy2, a2, b2, c2) in combinations(lines_2d, 2):
+            det = a1 * b2 - a2 * b1
             if det == 0:
                 continue
 
-            x = ((h2_b * h1_c) - (h1_b * h2_c)) / det
-            y = ((h1_a * h2_c) - (h2_a * h1_c)) / det
+            x = (b2 * c1 - b1 * c2) / det
+            y = (a1 * c2 - a2 * c1) / det
 
-            t1 = (x - h1.pos[0]) / h1.vel[0]
-            t2 = (x - h2.pos[0]) / h2.vel[0]
-            t = min(t1, t2)
+            if min_val <= x <= max_val and min_val <= y <= max_val:
+                # Check forward in time without division: (x - x1) and vx1 must have the same sign
+                if (x - x1) * vx1 >= 0 and (x - x2) * vx2 >= 0:
+                    count += 1
 
-            if t >= 0 and value_in_range(x) and value_in_range(y):
-                count += 1
+        # Part 2: Exact 6x6 linear solve using the first 3 independent hailstones
+        ans_two = self._solve_rock_position(hailstones)
+        return count, ans_two
 
-        return count
+    @staticmethod
+    def _solve_rock_position(hailstones):
+        # Cross product helper: (p - p_i) x (v - v_i) = 0
+        # Subtracting hailstone 0 from hailstone i eliminates non-linear p x v:
+        # (v_0 - v_i) x p + (p_i - p_0) x v = p_i x v_i - p_0 x v_0
+        def make_rows(h0, h1):
+            px0, py0, pz0, vx0, vy0, vz0 = h0
+            px1, py1, pz1, vx1, vy1, vz1 = h1
+            dvx, dvy, dvz = vx0 - vx1, vy0 - vy1, vz0 - vz1
+            dpx, dpy, dpz = px1 - px0, py1 - py0, pz1 - pz0
 
-    def solve_puzzle_two(self):
-        px, py, pz, vx, vy, vz = z3.Ints("px py pz vx vy vz")
-        times = [z3.Int("t" + str(i)) for i in range(len(self.hailstones))]
+            rhs_x = (py1 * vz1 - pz1 * vy1) - (py0 * vz0 - pz0 * vy0)
+            rhs_y = (pz1 * vx1 - px1 * vz1) - (pz0 * vx0 - px0 * vz0)
+            rhs_z = (px1 * vy1 - py1 * vx1) - (px0 * vy0 - py0 * vx0)
 
-        s = z3.Solver()
-        for i, hailstone in enumerate(self.hailstones):
-            s.add(px + vx * times[i] == hailstone.pos[0] + hailstone.vel[0] * times[i])
-            s.add(py + vy * times[i] == hailstone.pos[1] + hailstone.vel[1] * times[i])
-            s.add(pz + vz * times[i] == hailstone.pos[2] + hailstone.vel[2] * times[i])
-        s.check()
-        ans = s.model().evaluate(px + py + pz)
+            return [
+                [0, -dvz, dvy, 0, -dpz, dpy, rhs_x],
+                [dvz, 0, -dvx, dpz, 0, -dpx, rhs_y],
+                [-dvy, dvx, 0, -dpy, dpx, 0, rhs_z],
+            ]
 
-        return ans.as_long()
+        # Build 6x7 augmented matrix from hailstones 0, 1, and 2 (or fallback if parallel)
+        h0 = hailstones[0]
+        mat = None
+        for i in range(1, len(hailstones)):
+            for j in range(i + 1, len(hailstones)):
+                cand = make_rows(h0, hailstones[i]) + make_rows(h0, hailstones[j])
+                sol = Day24Solver._gauss_solve_6x6(cand)
+                if sol is not None:
+                    mat = sol
+                    break
+            if mat is not None:
+                break
+
+        px, py, pz = mat[0], mat[1], mat[2]
+        return int(px + py + pz)
+
+    @staticmethod
+    def _gauss_solve_6x6(raw_mat):
+        mat = [[Fraction(v) for v in row] for row in raw_mat]
+        for col in range(6):
+            piv = next((r for r in range(col, 6) if mat[r][col] != 0), None)
+            if piv is None:
+                return None
+            mat[col], mat[piv] = mat[piv], mat[col]
+            piv_val = mat[col][col]
+            mat[col] = [v / piv_val for v in mat[col]]
+
+            for r in range(6):
+                if r != col and mat[r][col] != 0:
+                    factor = mat[r][col]
+                    mat[r] = [v - factor * pv for v, pv in zip(mat[r], mat[col])]
+
+        return [mat[i][6] for i in range(6)]

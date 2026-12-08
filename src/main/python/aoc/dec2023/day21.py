@@ -1,90 +1,103 @@
-from aoc.common import helpers
 from aoc.common.day_solver import DaySolver
-from aoc.common.lagrange import lagrange_polynomial_interpolation
-
 
 class Day21Solver(DaySolver):
     year = 2023
     day = 21
 
-    start_location = None
-    rocks = None
-    size_rows = None
-    size_cols = None
-
-    infinite_memo = {}  # pos: adj values
-
-    def setup(self):
+    def solve_puzzles(self):
         lines = self.load_all_input_lines()
+        size = len(lines)  # 131
+        half = size // 2   # 65
 
-        self.start_location = None
-        self.rocks = set()
-        self.size_rows = len(lines)
-        self.size_cols = len(lines[0])
+        # Build a 5x5 tiled 1D grid with a 1-cell '#' border so no bounds checks are needed
+        tiles = 5
+        span = size * tiles
+        stride = span + 2
+        rocks = bytearray((span + 2) * (span + 2))
 
-        for row, line in enumerate(lines):
-            for col, val in enumerate(line):
-                cur_pos = row, col
-                if val == '#':
-                    self.rocks.add(cur_pos)
-                elif val == 'S':
-                    self.start_location = cur_pos
+        # Fill border with rocks
+        for i in range(stride):
+            rocks[i] = 1
+            rocks[(span + 1) * stride + i] = 1
+        for r in range(1, span + 1):
+            row_off = r * stride
+            rocks[row_off] = 1
+            rocks[row_off + span + 1] = 1
 
-    def solve_puzzle_one(self):
-        cur_steps = {self.start_location}
-        for i in range(64):
-            cur_steps = self._advance_step(cur_steps)
-        return len(cur_steps)
+        start_r = start_c = 0
+        for r, line in enumerate(lines):
+            for c, ch in enumerate(line):
+                if ch == 'S':
+                    start_r, start_c = r, c
+                elif ch == '#':
+                    for tr in range(tiles):
+                        base_r = (tr * size + r + 1) * stride
+                        for tc in range(tiles):
+                            rocks[base_r + tc * size + c + 1] = 1
 
-    def solve_puzzle_two(self):
-        """This is a specific solution based on the input falling into a quadratic shape of steps vs available"""
-        target_steps = 26501365
-        assert (target_steps - 65) % self.size_rows == 0
+        # Part 1: Fast BFS on the center tile alone up to 64 steps
+        center_r = 2 * size + start_r + 1
+        center_c = 2 * size + start_c + 1
+        center_start = center_r * stride + center_c
 
-        cur_steps = {self.start_location}
+        min_r = 2 * size + 1
+        max_r = 3 * size
+        min_c = 2 * size + 1
+        max_c = 3 * size
+
+        visited_p1 = bytearray(len(rocks))
+        visited_p1[center_start] = 1
+        frontier = [center_start]
+        ans_p1 = 1  # step 0 is even
+
+        for step in range(1, 65):
+            next_frontier = []
+            for pos in frontier:
+                r = pos // stride
+                c = pos % stride
+                for nr, nc, npos in (
+                    (r - 1, c, pos - stride),
+                    (r + 1, c, pos + stride),
+                    (r, c - 1, pos - 1),
+                    (r, c + 1, pos + 1),
+                ):
+                    if min_r <= nr <= max_r and min_c <= nc <= max_c:
+                        if not rocks[npos] and not visited_p1[npos]:
+                            visited_p1[npos] = 1
+                            next_frontier.append(npos)
+            frontier = next_frontier
+            if (step & 1) == 0:
+                ans_p1 += len(frontier)
+
+        # Part 2: Single BFS frontier up to 65 + 2 * 131 = 327 steps across the 5x5 grid
+        visited = bytearray(len(rocks))
+        visited[center_start] = 1
+        frontier = [center_start]
+        even_count = 1  # step 0
+        odd_count = 0
         points = []
-        for i in range(1, 65 + (2 * self.size_rows) + 1):
-            cur_steps = self._advance_step_infinite(cur_steps)
-            if (i - 65) % self.size_rows == 0:
-                points.append((i, len(cur_steps)))
 
-        return int(lagrange_polynomial_interpolation(target_steps, [p[0] for p in points], [p[1] for p in points]))
+        for step in range(1, half + 2 * size + 1):
+            next_frontier = []
+            for pos in frontier:
+                for npos in (pos - stride, pos + stride, pos - 1, pos + 1):
+                    if not rocks[npos] and not visited[npos]:
+                        visited[npos] = 1
+                        next_frontier.append(npos)
+            frontier = next_frontier
 
-    def _advance_step(self, cur_steps):
-        to_visit = set(cur_steps)
-        can_reach = set()
-        while to_visit:
-            cur_pos = to_visit.pop()
+            if step & 1:
+                odd_count += len(frontier)
+                if (step - half) % size == 0:
+                    points.append(odd_count)
+            else:
+                even_count += len(frontier)
+                if (step - half) % size == 0:
+                    points.append(even_count)
 
-            for offset in helpers.STANDARD_DIRECTIONS:
-                next_pos = cur_pos[0] + offset[0], cur_pos[1] + offset[1]
-                if next_pos in self.rocks:
-                    continue
+        # Exact integer quadratic evaluation at n = (26501365 - 65) // 131
+        n = (26501365 - half) // size
+        y0, y1, y2 = points
+        ans_p2 = y0 + n * (y1 - y0) + (n * (n - 1) // 2) * (y2 - 2 * y1 + y0)
 
-                if next_pos[0] < 0 or next_pos[0] >= self.size_rows:
-                    continue
-
-                if next_pos[1] < 0 or next_pos[1] >= self.size_cols:
-                    continue
-
-                can_reach.add(next_pos)
-
-        return can_reach
-
-    def _advance_step_infinite(self, cur_steps):
-        to_visit = set(cur_steps)
-        can_reach = set()
-        while to_visit:
-            cur_pos = to_visit.pop()
-
-            if cur_pos not in self.infinite_memo:
-                self.infinite_memo[cur_pos] = []
-                for offset in helpers.STANDARD_DIRECTIONS:
-                    next_pos = cur_pos[0] + offset[0], cur_pos[1] + offset[1]
-                    next_pos_in_place = next_pos[0] % self.size_rows, next_pos[1] % self.size_cols
-                    if next_pos_in_place not in self.rocks:
-                        self.infinite_memo[cur_pos].append(next_pos)
-
-            can_reach.update(self.infinite_memo[cur_pos])
-
-        return can_reach
+        return ans_p1, ans_p2

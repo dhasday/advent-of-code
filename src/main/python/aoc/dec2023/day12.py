@@ -1,87 +1,82 @@
 from aoc.common.day_solver import DaySolver
 
-
-GOOD = '.'
-BROKEN = '#'
-UNKNOWN = '?'
-
-
 class Day12Solver(DaySolver):
     year = 2023
     day = 12
 
-    memo = {}
-
-    def solve_puzzle_one(self):
+    def solve_puzzles(self):
         lines = self.load_all_input_lines()
 
-        total = 0
+        total_p1 = 0
+        total_p2 = 0
+
         for line in lines:
-            seq, parts = line.split(' ')
-            parts = [int(p) for p in parts.split(',')]
+            seq, parts_str = line.split(' ')
+            parts = [int(p) for p in parts_str.split(',')]
 
-            num_possible = self._num_possible_arrangements(seq, parts)
-            total += num_possible
+            total_p1 += self._count_arrangements(seq, parts)
+            total_p2 += self._count_arrangements('?'.join([seq] * 5), parts * 5)
 
-        return total
+        return total_p1, total_p2
 
-    def solve_puzzle_two(self):
-        lines = self.load_all_input_lines()
+    @staticmethod
+    def _count_arrangements(seq, parts):
+        # Collapse consecutive '.' and strip leading/trailing '.'
+        clean_seq = '.'.join(s for s in seq.split('.') if s)
+        n = len(clean_seq)
+        m = len(parts)
 
-        total = 0
-        for line in lines:
-            seq, parts = line.split(' ')
-            parts = [int(p) for p in parts.split(',')]
+        # Minimum space needed for groups from p_idx..m-1
+        min_rem = [0] * (m + 1)
+        acc = 0
+        for p_idx in range(m - 1, -1, -1):
+            acc += parts[p_idx]
+            min_rem[p_idx] = acc + (m - 1 - p_idx)
 
-            expanded_seq = ((seq + UNKNOWN) * 5)[:-1]
-            expanded_parts = parts * 5
-
-            num_possible = self._num_possible_arrangements(expanded_seq, expanded_parts)
-            total += num_possible
-
-        return total
-
-    def _num_possible_arrangements(self, seq, parts):
-        memo_key = tuple([seq, *parts])
-        if memo_key in self.memo:
-            return self.memo[memo_key]
-
-        # We're run out of parts to find
-        if len(parts) == 0:
-            if '#' in seq:
-                # There's still a broken spring, then we didn't match
-                self.memo[memo_key] = 0
-                return 0
-            else:
-                # There are no broken springs remaining, then we did match
-                self.memo[memo_key] = 1
-                return 1
-
-        # If we don't meet the minimum length to fully match, short circuit failure
-        if len(seq) < sum(parts) + len(parts) - 1:
-            self.memo[memo_key] = 0
+        if n < min_rem[0]:
             return 0
 
-        # If the first spring is good, skip to the next value
-        if seq[0] == '.':
-            return self._num_possible_arrangements(seq[1:], parts)
+        # Next mandatory '#' at or after index i
+        next_hash = [n] * (n + 2)
+        last_h = n
+        for i in range(n - 1, -1, -1):
+            if clean_seq[i] == '#':
+                last_h = i
+            next_hash[i] = last_h
 
-        # There are broken sections remaining, so if there aren't any possible broken strings, we don't match
-        first_broken = seq.find(BROKEN)
-        if seq.find(UNKNOWN) == -1 and first_broken == -1:
-            self.memo[memo_key] = 0
-            return 0
+        # Cache valid placement masks per unique group size `g` (avoids 5x duplicate work in Part 2)
+        can_place_by_len = {}
+        for g in set(parts):
+            row = bytearray(n)
+            for i in range(n - g + 1):
+                if '.' not in clean_seq[i:i + g]:
+                    if i + g == n or clean_seq[i + g] != '#':
+                        row[i] = 1
+            can_place_by_len[g] = row
 
-        count = 0
-        for i in range(len(seq) if first_broken == -1 else first_broken + 1):
-            remaining_seq = seq[i:]
-            cur_block = remaining_seq[0:parts[0]]
-            if '.' not in cur_block and len(cur_block) == parts[0]:
-                if len(remaining_seq) == parts[0]:
-                    if len(parts) == 1:
-                        count += 1
-                elif remaining_seq[parts[0]] != BROKEN:
-                    count += self._num_possible_arrangements(remaining_seq[parts[0] + 1:], parts[1:])
+        # Bottom-up rolling DP: dp[s_idx] = arrangements for remaining groups starting at s_idx
+        dp = [0] * (n + 2)
+        for s_idx in range(n + 2):
+            if next_hash[s_idx] == n:
+                dp[s_idx] = 1
 
-        self.memo[memo_key] = count
-        return count
+        for p_idx in range(m - 1, -1, -1):
+            g = parts[p_idx]
+            can_start = can_place_by_len[g]
+            rem_needed = min_rem[p_idx]
+            next_dp = [0] * (n + 2)
+
+            # Evaluate backwards so we can accumulate suffix sums in O(1) per position!
+            # Notice: when clean_seq[i] != '#', next_dp[i] = next_dp[i + 1] + (dp[i + g + 1] if can_start[i] else 0)
+            max_s = n - rem_needed
+            for i in range(max_s, -1, -1):
+                ways = 0
+                if can_start[i]:
+                    ways += dp[i + g + 1]
+                if clean_seq[i] != '#':
+                    ways += next_dp[i + 1]
+                next_dp[i] = ways
+
+            dp = next_dp
+
+        return dp[0]
