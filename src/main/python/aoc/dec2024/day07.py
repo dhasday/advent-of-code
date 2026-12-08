@@ -10,39 +10,40 @@ class Day07Solver(DaySolver):
 
         total_p1 = 0
         total_p2 = 0
+
         for line in lines:
-            target, values = line.split(': ')
+            target_str, values_str = line.split(': ')
+            target = int(target_str)
+            nums = [int(v) for v in values_str.split(' ')]
+            # Precompute next power of 10 for each number to undo concatenation with integer modulo
+            pows = [10 ** len(v) for v in values_str.split(' ')]
 
-            target = int(target)
-            nums = [int(v) for v in values.split(' ')]
-
-            p1_valid, p2_valid = self._is_valid(target, nums)
-            if p1_valid:
+            if self._can_reach(target, len(nums) - 1, nums, pows, allow_concat=False):
                 total_p1 += target
-            if p2_valid:
+                total_p2 += target
+            elif self._can_reach(target, len(nums) - 1, nums, pows, allow_concat=True):
                 total_p2 += target
 
         return total_p1, total_p2
 
-    def _is_valid(self, target, nums):
-        current_values = set()
-        current_values.add((nums[0], False))
-        for num in nums[1:]:
-            next_values = set()
-            for cur_val, used_concat in current_values:
-                next_add = cur_val + num
-                if next_add <= target:
-                    next_values.add((next_add, used_concat))
+    def _can_reach(self, rem, idx, nums, pows, allow_concat):
+        if idx == 0:
+            return rem == nums[0]
 
-                next_mult = cur_val * num
-                if next_mult <= target:
-                    next_values.add((next_mult, used_concat))
+        n = nums[idx]
 
-                next_concat = int(str(cur_val) + str(num))
-                if next_concat <= target:
-                    next_values.add((next_concat, True))
-            current_values = next_values
+        # 1. Undo multiplication: rem must be divisible by n
+        if rem % n == 0 and self._can_reach(rem // n, idx - 1, nums, pows, allow_concat):
+            return True
 
-        p1_valid = (target, False) in current_values
-        p2_valid = p1_valid or (target, True) in current_values
-        return p1_valid, p2_valid
+        # 2. Undo concatenation: trailing digits of rem must match n
+        if allow_concat:
+            p = pows[idx]
+            if rem > n and rem % p == n and self._can_reach(rem // p, idx - 1, nums, pows, True):
+                return True
+
+        # 3. Undo addition: rem must stay >= nums[0]
+        if rem > n and self._can_reach(rem - n, idx - 1, nums, pows, allow_concat):
+            return True
+
+        return False

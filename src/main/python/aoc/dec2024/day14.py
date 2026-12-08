@@ -16,38 +16,49 @@ class Day14Solver(DaySolver):
         mid_x = size_x // 2
         mid_y = size_y // 2
 
-        robots = []
+        xs, ys, vxs, vys = [], [], [], []
         for line in lines:
-            values = helpers.parse_all_numbers(line)
-            pos = values[0], values[1]
-            vel = values[2], values[3]
+            px, py, vx, vy = helpers.parse_all_numbers(line)
+            xs.append(px)
+            ys.append(py)
+            vxs.append(vx)
+            vys.append(vy)
 
-            robots.append((pos, vel))
+        # Part 1: Direct calculation at t = 100
+        q0 = q1 = q2 = q3 = 0
+        for px, py, vx, vy in zip(xs, ys, vxs, vys):
+            nx = (px + vx * 100) % size_x
+            ny = (py + vy * 100) % size_y
+            if nx < mid_x:
+                if ny < mid_y:
+                    q0 += 1
+                elif ny > mid_y:
+                    q1 += 1
+            elif nx > mid_x:
+                if ny < mid_y:
+                    q2 += 1
+                elif ny > mid_y:
+                    q3 += 1
+        ans_one = q0 * q1 * q2 * q3
 
-        ans_one = None
-        min_safety_factor = math.inf
-        min_time = None
-        for i in range(10_000):
-            quadrants = [0, 0, 0, 0]
-            for pos, vel in robots:
-                cur_pos = (pos[0] + (vel[0] * i)) % size_x, (pos[1] + (vel[1] * i)) % size_y
-                if cur_pos[0] < mid_x:
-                    if cur_pos[1] < mid_y:
-                        quadrants[0] += 1
-                    elif cur_pos[1] > mid_y:
-                        quadrants[1] += 1
-                elif cur_pos[0] > mid_x:
-                    if cur_pos[1] < mid_y:
-                        quadrants[2] += 1
-                    elif cur_pos[1] > mid_y:
-                        quadrants[3] += 1
-            safety_factor = math.prod(quadrants)
+        # Part 2: Find the X-clustering offset (mod 101) and Y-clustering offset (mod 103) separately
+        def best_offset(coords, vels, mod):
+            best_t = 0
+            best_var = math.inf
+            for t in range(mod):
+                cur = [(p + v * t) % mod for p, v in zip(coords, vels)]
+                mean = sum(cur) / len(cur)
+                var = sum((x - mean) ** 2 for x in cur)
+                if var < best_var:
+                    best_var = var
+                    best_t = t
+            return best_t
 
-            if safety_factor != 0 and safety_factor < min_safety_factor:
-                min_safety_factor = safety_factor
-                min_time = i
+        tx = best_offset(xs, vxs, size_x)
+        ty = best_offset(ys, vys, size_y)
 
-            if i == 100:
-                ans_one = safety_factor
+        # Combine t ≡ tx (mod 101) and t ≡ ty (mod 103) via Chinese Remainder Theorem
+        inv_x = pow(size_x, -1, size_y)
+        ans_two = tx + size_x * (((ty - tx) * inv_x) % size_y)
 
-        return ans_one, min_time
+        return ans_one, ans_two

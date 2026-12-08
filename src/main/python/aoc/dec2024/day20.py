@@ -1,11 +1,4 @@
-from collections import defaultdict, deque
-from datetime import datetime
-from functools import cache
-from math import inf
-
-from aoc.common import helpers
 from aoc.common.day_solver import DaySolver
-from aoc.common.dijkstra_search import DijkstraSearch
 
 
 class Day20Solver(DaySolver):
@@ -14,59 +7,63 @@ class Day20Solver(DaySolver):
 
     def solve_puzzles(self):
         lines = self.load_all_input_lines()
+        height = len(lines)
+        width = len(lines[0])
 
-        paths = set()
-        end_pos = None
+        # Store distances in a flat 2D grid; walls/out-of-bounds hold a large sentinel
+        INF = 10**9
+        dist_grid = [[INF] * width for _ in range(height)]
 
+        end_x = end_y = 0
         for y, line in enumerate(lines):
             for x, val in enumerate(line):
-                cur_pos = x, y
-                if val in ['.', 'S']:
-                    paths.add(cur_pos)
-                elif val == 'E':
-                    end_pos = cur_pos
-                    paths.add(cur_pos)
+                if val == 'E':
+                    end_x, end_y = x, y
+                    break
 
-        distance_map = self._get_all_distances_from_end(paths, end_pos)
+        # Walk the single non-branching path backward from E to S
+        track = [(end_x, end_y)]
+        dist_grid[end_y][end_x] = 0
+        cx, cy = end_x, end_y
+        px, py = -1, -1
+
+        while True:
+            for dx, dy in ((0, -1), (0, 1), (-1, 0), (1, 0)):
+                nx, ny = cx + dx, cy + dy
+                if (nx != px or ny != py) and lines[ny][nx] != '#':
+                    dist_grid[ny][nx] = len(track)
+                    track.append((nx, ny))
+                    px, py = cx, cy
+                    cx, cy = nx, ny
+                    break
+            else:
+                break
+
+        # Precompute all Manhattan offsets for radius 2..20 once: (dx, dy, radius)
+        offsets = []
+        for dy in range(-20, 21):
+            rem = 20 - abs(dy)
+            for dx in range(-rem, rem + 1):
+                r = abs(dx) + abs(dy)
+                if r >= 2:
+                    offsets.append((dx, dy, r))
 
         ans_p1 = 0
         ans_p2 = 0
-        for cur_pos in list(distance_map.keys()):
-            ans_p1 += self._get_valid_cheat_count(distance_map, cur_pos, 2, 100)
-            ans_p2 += self._get_valid_cheat_count(distance_map, cur_pos, 20, 100)
+        min_save = 100
+
+        # Tiles with dist < min_save + 2 can never save 100 steps
+        for d_cur in range(min_save + 2, len(track)):
+            cx, cy = track[d_cur]
+            base_limit = d_cur - min_save
+
+            for dx, dy, r in offsets:
+                nx = cx + dx
+                ny = cy + dy
+                if 0 <= nx < width and 0 <= ny < height:
+                    if dist_grid[ny][nx] <= base_limit - r:
+                        ans_p2 += 1
+                        if r == 2:
+                            ans_p1 += 1
+
         return ans_p1, ans_p2
-
-    def _get_all_distances_from_end(self, paths, end_pos):
-        distances = defaultdict(lambda: inf)  # pos: distance
-
-        open_set = deque()
-        open_set.append((end_pos, 0))
-        closed_set = set()
-        while open_set:
-            cur_pos, cur_dist = open_set.popleft()
-            if cur_pos in closed_set:
-                continue
-            closed_set.add(cur_pos)
-            distances[cur_pos] = cur_dist
-
-            for offset in helpers.STANDARD_DIRECTIONS:
-                adj_pos = helpers.apply_deltas(cur_pos, offset)
-                if adj_pos in paths and adj_pos not in closed_set:
-                    open_set.append((adj_pos, cur_dist + 1))
-
-        return distances
-
-    def _get_valid_cheat_count(self, distance_map, cur_pos, max_cheat_distance, min_time_save):
-        total_valid_cheats = 0
-
-        for cur_radius in range(2, max_cheat_distance + 1):
-            threshold = distance_map[cur_pos] - min_time_save - cur_radius
-            for offset in self.get_offsets(cur_radius):
-                test_pos = helpers.apply_deltas(cur_pos, offset)
-                if threshold >= distance_map[test_pos]:
-                    total_valid_cheats += 1
-        return total_valid_cheats
-
-    @cache
-    def get_offsets(self, radius):
-        return helpers.get_manhattan_circle_offsets(radius)

@@ -1,9 +1,4 @@
-from collections import deque, defaultdict
-
 from aoc.common.day_solver import DaySolver
-
-MODULO_DIVISOR = 16777216
-
 
 class Day22Solver(DaySolver):
     year = 2024
@@ -12,37 +7,40 @@ class Day22Solver(DaySolver):
     def solve_puzzles(self):
         lines = self.load_all_input_lines()
 
+        # 4 deltas of 5 bits each (delta + 9 in 0..18) fit inside a 20-bit integer (0..1048575)
+        table_size = 1 << 20
+        all_deltas = [0] * table_size
+        seen_buyer = [0] * table_size
+
         total_p1 = 0
-        all_deltas = defaultdict(int)
-        for line in lines:
-            seen_deltas = set()
-            secret_num = int(line)
-            prev_bananas = secret_num % 10
 
-            cur_deltas = deque()
+        for buyer_id, line in enumerate(lines, start=1):
+            s = int(line)
+            prev_p = s % 10
+            key = 0
 
+            # First 3 steps warm up the 4-delta rolling window
             for _ in range(3):
-                secret_num = self._get_next_secret_number(secret_num)
-                cur_bananas = secret_num % 10
-                cur_deltas.append(cur_bananas - prev_bananas)
-                prev_bananas = cur_bananas
+                s = ((s << 6) ^ s) & 0xFFFFFF
+                s = ((s >> 5) ^ s) & 0xFFFFFF
+                s = ((s << 11) ^ s) & 0xFFFFFF
+                p = s % 10
+                key = ((key << 5) | (p - prev_p + 9)) & 0xFFFFF
+                prev_p = p
 
-            for i in range(1997):
-                secret_num = self._get_next_secret_number(secret_num)
-                cur_bananas = secret_num % 10
-                cur_deltas.append(cur_bananas - prev_bananas)
-                deltas = tuple(cur_deltas)
-                if deltas not in seen_deltas:
-                    all_deltas[deltas] += cur_bananas
-                    seen_deltas.add(deltas)
-                prev_bananas = cur_bananas
-                cur_deltas.popleft()
-            total_p1 += secret_num
+            # Remaining 1997 steps score unique 4-delta sequences
+            for _ in range(1997):
+                s = ((s << 6) ^ s) & 0xFFFFFF
+                s = ((s >> 5) ^ s) & 0xFFFFFF
+                s = ((s << 11) ^ s) & 0xFFFFFF
+                p = s % 10
+                key = ((key << 5) | (p - prev_p + 9)) & 0xFFFFF
+                prev_p = p
 
-        return total_p1, max(all_deltas.values())
+                if seen_buyer[key] != buyer_id:
+                    seen_buyer[key] = buyer_id
+                    all_deltas[key] += p
 
-    def _get_next_secret_number(self, secret_num):
-        secret_num = ((secret_num * 64) ^ secret_num) % MODULO_DIVISOR
-        secret_num = ((secret_num // 32) ^ secret_num) % MODULO_DIVISOR
-        secret_num = ((secret_num * 2048) ^ secret_num) % MODULO_DIVISOR
-        return secret_num
+            total_p1 += s
+
+        return total_p1, max(all_deltas)
