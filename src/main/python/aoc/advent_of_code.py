@@ -27,8 +27,8 @@ years = [
     # dec2022,
     # dec2023,
     # dec2024,
-    # dec2025,
-    dec2026,
+    dec2025,
+    # dec2026,
 ]
 
 # Slow Days (>5000 ms)

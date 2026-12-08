@@ -5,46 +5,27 @@ class Day04Solver(DaySolver):
     year = 2026
     day = 4
 
-    def setup(self):
-        pass
-
-    def solve_puzzle_one(self):
+    def solve_puzzles(self):
         lines = self.load_all_input_lines()
-
-        total = 0
-        for line in lines:
-            total += self._find_shortest_instruction(line)
-
-        return total
-
-    def solve_puzzle_two(self):
-        lines = self.load_all_input_lines()
-        return self._find_shortest_instruction(''.join(lines))
+        ans_one = sum(self._find_shortest_instruction(line) for line in lines)
+        ans_two = self._find_shortest_instruction(''.join(lines))
+        return ans_one, ans_two
 
     def _find_shortest_instruction(self, line):
-        unique_colors = set()
-        color_positions = list()
-        for idx, color in enumerate(line):
-            if color != '?':
-                color_positions.append((idx, color))
-                unique_colors.add(color)
-
-        if len(unique_colors) <= 1:
+        unique_colors = set(line) - {'?'}
+        num_colors = len(unique_colors)
+        if num_colors <= 1:
             return 1
 
-        for i in range(len(unique_colors), len(line)):
-            result = self._test_length(color_positions, i)
-            if result:
-                return i
+        n = len(line)
+        for size in range(num_colors, n):
+            # Check each residue class (offset 0..size-1) using C-level string slicing
+            for offset in range(size):
+                col = set(line[offset::size])
+                col.discard('?')
+                if len(col) > 1:
+                    break
+            else:
+                return size
 
-        return len(line)
-
-    def _test_length(self, color_positions, size):
-        potential = {}
-        for loc, color in color_positions:
-            idx = loc % size
-            if idx not in potential:
-                potential[idx] = color
-            elif potential[idx] != color:
-                return False
-        return True
+        return n

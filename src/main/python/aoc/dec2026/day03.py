@@ -53,6 +53,3 @@ class Day03Solver(DaySolver):
                             ans_two += 1
 
         return ans_one, ans_two
-
-
-Day03Solver().print_results()

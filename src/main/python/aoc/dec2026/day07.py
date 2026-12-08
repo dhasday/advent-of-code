@@ -109,5 +109,3 @@ class Day07Solver(DaySolver):
         self._load_equations()
         solved = self._solve_equations()
         return get_pos('SHOVEL'), get_pos('X')
-
-Day07Solver().print_results()

@@ -109,6 +109,3 @@ class Day06Solver(DaySolver):
             if len(offsets) == 1:
                 return transform, offsets.pop()
         raise Exception('something broke')
-
-
-Day06Solver().print_results()
