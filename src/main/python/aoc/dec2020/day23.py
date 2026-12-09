@@ -7,53 +7,56 @@ class Day23Solver(DaySolver):
     year = 2020
     day = 23
 
-    def solve_puzzle_one(self):
-        cups, head = self._load_cups(9)
+    def solve_puzzles(self):
+        initial = [int(ch) for ch in INPUT]
 
-        for _ in range(100):
-            cups, head = self._simulate_move(cups, head, 9)
-
-        ans_one = ''
-        cur = cups[1]
+        # Part 1: 9 cups, 100 moves
+        cups_p1 = self._run_cups(initial, max_cup=9, moves=100)
+        ans_one = []
+        cur = cups_p1[1]
         while cur != 1:
-            ans_one += str(cur)
-            cur = cups[cur]
-        return ans_one
+            ans_one.append(str(cur))
+            cur = cups_p1[cur]
 
-    def solve_puzzle_two(self):
-        cups, head = self._load_cups(1000000)
+        # Part 2: 1,000,000 cups, 10,000,000 moves
+        cups_p2 = self._run_cups(initial, max_cup=1_000_000, moves=10_000_000)
+        first = cups_p2[1]
+        ans_two = first * cups_p2[first]
 
-        for _ in range(10000000):
-            cups, head = self._simulate_move(cups, head, 1000000)
+        return ''.join(ans_one), ans_two
 
-        one = cups[1]
-        return one * cups[one]
+    @staticmethod
+    def _run_cups(initial, max_cup, moves):
+        # Build flat 1-indexed next-cup pointer array: cups[label] = next_label
+        cups = list(range(1, max_cup + 2))
+        for i in range(len(initial) - 1):
+            cups[initial[i]] = initial[i + 1]
 
-    def _load_cups(self, max_cup):
-        initial = list(map(int, INPUT))
-
-        cups = [i + 1 for i in range(max_cup + 1)]
-        for i, label in enumerate(initial[:-1]):
-            cups[label] = initial[i + 1]
         head = initial[0]
         if max_cup > len(initial):
-            cups[-1] = head
-            cups[initial[-1]] = max(initial) + 1
+            cups[max_cup] = head
+            cups[initial[-1]] = len(initial) + 1
         else:
             cups[initial[-1]] = head
 
-        return cups, head
+        # Inline the entire simulation into local variables to eliminate 10M method calls
+        for _ in range(moves):
+            p1 = cups[head]
+            p2 = cups[p1]
+            p3 = cups[p2]
 
-    def _simulate_move(self, cups, head, max_cup):
-        cur = cups[head]
-        cups[head] = cups[cups[cups[cur]]]
-        picked_cups = cur, cups[cur], cups[cups[cur]]
+            # Splice out p1 -> p2 -> p3
+            nxt_head = cups[p3]
+            cups[head] = nxt_head
 
-        dest = max_cup if head == 1 else head - 1
-        while dest in picked_cups:
-            dest = max_cup if dest == 1 else dest - 1
+            # Find destination label without allocating a tuple
+            dest = head - 1 if head > 1 else max_cup
+            while dest == p1 or dest == p2 or dest == p3:
+                dest = dest - 1 if dest > 1 else max_cup
 
-        cups[cups[cups[cur]]] = cups[dest]
-        cups[dest] = cur
+            # Insert p1 -> p2 -> p3 immediately after dest
+            cups[p3] = cups[dest]
+            cups[dest] = p1
+            head = nxt_head
 
-        return cups, cups[head]
+        return cups
