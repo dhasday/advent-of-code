@@ -1,3 +1,5 @@
+import heapq
+
 class AStarSearch(object):
 
     class AStarNode(object):
@@ -20,6 +22,12 @@ class AStarSearch(object):
 
             return path
 
+        def __lt__(self, other):
+            if self.f_score == other.f_score:
+                return self.h_score < other.h_score
+            return self.f_score < other.f_score
+
+
     def __init__(self, heuristic_cost_estimate, find_adjacent_nodes):
         """
         :param heuristic_cost_estimate: A function that takes 2 nodes and calculates the expected
@@ -39,37 +47,34 @@ class AStarSearch(object):
         :param end: The target node
         :return: The shortest path from start to end
         """
-        closed_set = dict()
-        open_set = dict()  # TODO: Use a priority queue instead
+        open_heap = []
+        best_g_scores = {start: 0}
 
         start_node = self.AStarNode(start, None, 0, self.heuristic_cost_estimate(start, end))
-        open_set[start] = start_node
+        heapq.heappush(open_heap, start_node)
 
-        while open_set:
-            current_node = self._get_node_with_lowest_f_score(open_set)
+        while open_heap:
+            current_node = heapq.heappop(open_heap)
+
             if current_node.value == end:
                 return current_node.build_path()
 
-            del open_set[current_node.value]
-            closed_set[current_node.value] = current_node
+            # Skip stale heap entries if a shorter path to this state was already popped
+            if current_node.g_score > best_g_scores.get(current_node.value, float('inf')):
+                continue
 
-            adjacent_values = self.find_adjacent_nodes(current_node.value)
-            for (adjacent_value, adjacent_distance) in adjacent_values:
-                if adjacent_value in closed_set:
-                    continue
-
-                adjacent_node = open_set.get(adjacent_value)
+            for (adjacent_value, adjacent_distance) in self.find_adjacent_nodes(current_node.value):
                 possible_g_score = current_node.g_score + adjacent_distance
 
-                if adjacent_node is None or adjacent_node.g_score < possible_g_score:
+                if possible_g_score < best_g_scores.get(adjacent_value, float('inf')):
+                    best_g_scores[adjacent_value] = possible_g_score
                     adjacent_node = self.AStarNode(
                         adjacent_value,
                         current_node,
                         possible_g_score,
                         self.heuristic_cost_estimate(adjacent_value, end)
                     )
-
-                open_set[adjacent_value] = adjacent_node
+                    heapq.heappush(open_heap, adjacent_node)
 
         # We've explored everything and there's no path from start to end
         return None
