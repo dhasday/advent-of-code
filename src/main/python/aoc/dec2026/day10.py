@@ -76,7 +76,12 @@ class Day10Solver(DaySolver):
 
     def _min_broadcast_moves(self, region):
         def cost_heuristic(node_1, node_2):
-            return max(distances[pos] for pos in node_1)
+            max_dist = 0
+            for pos in node_1:
+                dist = distances[pos]
+                if dist > max_dist:
+                    max_dist = dist
+            return max_dist
 
         def find_adj_nodes(node):
             adj = []
@@ -86,15 +91,15 @@ class Day10Solver(DaySolver):
                     next_pos = precomputed_moves[robot_pos][offset]
                     next_robots.add(next_pos if next_pos in region.paths else robot_pos)
 
-                next_robots = frozenset(next_robots)
+                next_robots = tuple(sorted(next_robots))
                 if next_robots != node and len(next_robots) == len(region.shelters):
                     adj.append((next_robots, 1))
             return adj
 
         search = AStarSearch(cost_heuristic, find_adj_nodes)
 
-        start_pos = frozenset(region.robots)
-        target_pos = frozenset(region.shelters)
+        start_pos = tuple(sorted(region.robots))
+        target_pos = tuple(sorted(region.shelters))
 
         distances = self._get_min_distances(region)
         precomputed_moves = self._precompute_all_moves(region)
