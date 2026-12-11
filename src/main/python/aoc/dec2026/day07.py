@@ -54,6 +54,3 @@ class Day07Solver(DaySolver):
         model = solver.model()
 
         return _get_pos('SHOVEL'), _get_pos('X')
-
-
-Day07Solver().print_results()

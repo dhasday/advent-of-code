@@ -129,8 +129,3 @@ class Day10Solver(DaySolver):
             for offset in STANDARD_DIRECTIONS:
                 computed_moves[path][offset] = apply_deltas(path, offset)
         return computed_moves
-
-
-
-
-Day10Solver().print_results()
