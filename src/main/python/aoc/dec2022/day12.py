@@ -49,7 +49,7 @@ class Day12Solver(DaySolver):
 
         search = DijkstraSearch(find_adjacent_nodes)
 
-        closed_set = search._execute_search(end_pos)
+        closed_set = search.execute_search(end_pos)
 
         part_1 = closed_set[start_pos].distance
         part_2 = min(closed_set[p].distance for p in start_options if p in closed_set)

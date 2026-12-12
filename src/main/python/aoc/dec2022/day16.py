@@ -19,7 +19,7 @@ class Valve(object):
                 return [(all_valves[c], 1) for c in n.connections]
 
             search = DijkstraSearch(find_adj)
-            results = search._execute_search(self)
+            results = search.execute_search(self)
             self.distances = {}
             for other_valve in all_valves.values():
                 if other_valve.name == self.name:

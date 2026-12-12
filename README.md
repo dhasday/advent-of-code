@@ -15,4 +15,4 @@ Solutions for puzzles from https://adventofcode.com/.
 | [2023](https://adventofcode.com/2023) | -      | Day 25             | 25         |
 | [2024](https://adventofcode.com/2024) | -      | Day 25             | 25         |
 | [2025](https://adventofcode.com/2025) | -      | Day 12             | 12         |
-| [2026](https://adventofcode.com/2026) | -      | Day 11             | 12         |
+| [2026](https://adventofcode.com/2026) | -      | Day 12             | 12         |

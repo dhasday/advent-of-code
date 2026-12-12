@@ -56,7 +56,7 @@ class DijkstraSearch(object):
         :param end: The target node
         :return: A pair containing the shortest path from start to end and the total distance
         """
-        closed_set = self._execute_search(start)
+        closed_set = self.execute_search(start)
 
         if end not in closed_set:
             return None, None
@@ -71,7 +71,7 @@ class DijkstraSearch(object):
         :param ends: An array of target values
         :return: A pair containing the shortest path from start to any end and the total distance
         """
-        closed_set = self._execute_search(start)
+        closed_set = self.execute_search(start)
 
         end_node = None
         for end in ends:
@@ -85,7 +85,7 @@ class DijkstraSearch(object):
         else:
             return None, None
 
-    def _execute_search(self, start):
+    def execute_search(self, start):
         open_set = []
         closed_set = dict()
 
